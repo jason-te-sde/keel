@@ -103,16 +103,17 @@ public final class Report {
     /**
      * One leader kill and what clients saw after it.
      *
-     * <p>Every interval starts from the moment the kill command <em>returned</em>. The process died
-     * somewhere inside the command, so {@link #killCommandNanos()} bounds how early the real start
-     * could have been.
+     * <p>Every interval starts from the moment the kill was <em>issued</em>. The process died somewhere
+     * between that and the command returning, so each interval is an upper bound on the time since
+     * death, and {@link #killCommandNanos()} is how much it can overstate it by. Measuring from the
+     * return instead would miss a leader elected while a slow command was still running.
      *
      * @param victim the node that was leading and was killed
-     * @param killedAt when the kill command returned
+     * @param killedAt when the kill was issued
      * @param killCommandNanos how long the kill command took
      * @param electionNanos until a status poll found another node leading, or {@link #NOT_OBSERVED}
-     * @param firstWriteNanos until the first put invoked after the kill was acknowledged, or
-     *     {@link #NOT_OBSERVED}
+     * @param firstWriteNanos until the first put invoked after the kill command returned was
+     *     acknowledged, or {@link #NOT_OBSERVED}
      * @param writeGapNanos from the last put acknowledged before the kill was issued to the first
      *     acknowledged after it returned, or {@link #NOT_OBSERVED}
      */
@@ -144,6 +145,7 @@ public final class Report {
             if (!kill.leader()) {
                 continue;
             }
+            long issued = kill.started();
             long from = kill.finished();
             long until = i + 1 < kills.size() ? kills.get(i + 1).started() : Long.MAX_VALUE;
 
@@ -151,7 +153,7 @@ public final class Report {
             for (Event event : events) {
                 if (event.type() == Event.Type.LEADER
                         && event.node() != kill.node()
-                        && event.started() >= from
+                        && event.started() >= issued
                         && event.started() < until) {
                     elected = Math.min(elected, event.started());
                 }
@@ -178,10 +180,10 @@ public final class Report {
             trials.add(
                     new FailoverTrial(
                             kill.node(),
-                            from,
+                            issued,
                             kill.finished() - kill.started(),
-                            since(from, elected),
-                            since(from, firstWrite),
+                            since(issued, elected),
+                            since(issued, firstWrite),
                             lastAckBefore == Long.MIN_VALUE || firstAckAfter == Long.MAX_VALUE
                                     ? FailoverTrial.NOT_OBSERVED
                                     : firstAckAfter - lastAckBefore));

@@ -335,6 +335,11 @@
               <!-- Deliberately manual: a release should be looked at in the portal before it
                    becomes permanent, because a published version can never be replaced. -->
               <autoPublish>false</autoPublish>
+              <!-- A measurement harness for this repository. Nothing should depend on it, and a
+                   version on Central could never be withdrawn. -->
+              <excludeArtifacts>
+                <artifact>keel-bench</artifact>
+              </excludeArtifacts>
             </configuration>
           </plugin>
         </plugins>

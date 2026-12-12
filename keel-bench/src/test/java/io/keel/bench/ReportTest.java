@@ -57,7 +57,7 @@ class ReportTest {
     }
 
     @Test
-    @DisplayName("a failover trial is measured from the moment the kill command returned")
+    @DisplayName("a failover trial is measured from the moment the kill was issued")
     void failoverTrial() {
         long killIssued = 10 * S;
         long killReturned = killIssued + 3 * MS;
@@ -82,8 +82,8 @@ class ReportTest {
         FailoverTrial trial = trials.get(0);
         assertEquals(1, trial.victim());
         assertEquals(3 * MS, trial.killCommandNanos());
-        assertEquals(400 * MS, trial.electionNanos());
-        assertEquals(480 * MS, trial.firstWriteNanos());
+        assertEquals(403 * MS, trial.electionNanos());
+        assertEquals(483 * MS, trial.firstWriteNanos());
         assertEquals((killReturned + 450 * MS) - (killIssued - 5 * MS), trial.writeGapNanos());
     }
 
@@ -101,9 +101,23 @@ class ReportTest {
         List<FailoverTrial> trials = Report.failovers(List.of(), events);
 
         assertEquals(1, trials.size());
-        assertEquals(700 * MS - 1, trials.get(0).electionNanos());
+        assertEquals(700 * MS, trials.get(0).electionNanos());
         assertEquals(FailoverTrial.NOT_OBSERVED, trials.get(0).firstWriteNanos(),
                 "no write was acknowledged, which is reported rather than invented");
+    }
+
+    @Test
+    @DisplayName("a new leader seen while a slow kill command was still running is not missed")
+    void leaderSeenDuringTheKillCommand() {
+        List<Event> events =
+                List.of(
+                        new Event(0, S, Event.Type.KILL, 1, true, ""),
+                        new Event(600 * MS, 600 * MS, Event.Type.LEADER, 2, true, "term=2"));
+
+        List<FailoverTrial> trials = Report.failovers(List.of(), events);
+
+        assertEquals(600 * MS, trials.get(0).electionNanos());
+        assertEquals(S, trials.get(0).killCommandNanos(), "the uncertainty is reported with it");
     }
 
     @Test
