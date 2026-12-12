@@ -1,0 +1,23 @@
+# One keel node per instance: keel@1, keel@2, ... Settings come from /etc/keel/<id>.env:
+#   CLUSTER=1=10.0.0.1:9001,2=10.0.0.2:9001,3=10.0.0.3:9001
+#   CPUS=0-1
+#   METRICS_PORT=9101
+#
+# Restart=no on purpose: a measurement kills nodes with SIGKILL and decides itself when they come
+# back. A unit that restarted on its own would shorten every outage by an amount nobody chose.
+[Unit]
+Description=keel node %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=keel
+EnvironmentFile=/etc/keel/%i.env
+ExecStart=/usr/bin/taskset -c ${CPUS} /usr/bin/java -Xms1g -Xmx2g -XX:+ExitOnOutOfMemoryError \
+    -cp /opt/keel/keel.jar io.keel.node.Keeld \
+    --id=%i --cluster=${CLUSTER} --data-dir=/var/lib/keel/%i --metrics-port=${METRICS_PORT} --insecure
+Restart=no
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -105,26 +105,34 @@ all-node modes, and the same modes between layouts A and B.
 
 ## E2: leader failover
 
-Fresh cluster, 16 writers (`--mix=put:1`), and a schedule that every 20 s kills the current
-leader with `kill -9` (`systemctl kill -s KILL`), restarts it 8 s later, and waits for it to catch
-up. 20 kills per layout. For each kill, measured from the moment the kill command **returned**:
+Fresh cluster, 16 writers (`--mix=put:1`, keys `k0..k999`), and a schedule that every 20 s kills
+the current leader with `kill -9` (`systemctl kill -s KILL`) and restarts it 8 s later, leaving
+12 s for it to catch up before the next kill. 20 kills per layout. For each kill, measured from the moment the kill was **issued**:
 
 - **election**: the first status poll in which another node reports itself leader;
 - **first write**: the completion of the first acknowledged put that was *invoked* after the
-  kill returned;
+  kill command returned;
 - **write gap**: from the last put acknowledged before the kill was issued to the first put
   acknowledged after it returned, which is the outage a client experiences.
 
-The kill command's own duration (an SSH round trip on the private network) is reported, because
-the true moment of death lies inside it.
+The process died somewhere inside the kill command, so each interval is an upper bound on the
+time since death, and the command's own duration (an SSH round trip on the private network) is
+reported as how much it can overstate it. Measuring from the command's return instead was the
+first draft; the local dry run showed why not: when the command is slow, the new leader can be
+elected before it returns and the election is then missed entirely.
 
 ## E3: a membership change under load
 
-Layout A, the mixed workload of E4 with no other faults. At 20 s, remove follower 2; at 40 s,
-stop it, wipe its data directory and start it as node 4 at the same address with the existing
-voters in its `--cluster`; at 41 s, `member add 4`. Reported: how long each change took to be
-acknowledged, how long node 4 took to reach the leader's commit index, acknowledged operations
-per second over the whole run, and the checker's verdict on the history.
+Layout A, the mixed workload of E4 with no other faults, 90 s. At 20 s, remove node 2 (a
+follower, by the start procedure); at 40 s, kill it and wipe its data directory; at 41 s, start
+node 4 on the same machine at port 9004 with the remaining voters and itself in its `--cluster`;
+at 42 s, `member add 4`. Reported: how long each change took to be acknowledged, how long node 4
+took to reach the leader's commit index as it stood when the add returned, acknowledged
+operations per second over the whole run, and the checker's verdict on the history.
+
+Workers whose reads are bound to node 2 keep trying it after it is removed and then killed, and
+each such read stalls its worker for the client's whole retry budget (12 attempts). The timeline
+shows that as lost throughput; it is the shipped client's behaviour, not something to tune away.
 
 `keeld` has no flag for joining as a non-voter: a node counts every `--cluster` entry as a
 voter from its first start. Node 4 therefore campaigns until it is added, and cannot win only
@@ -143,10 +151,16 @@ unique per write. Each history runs 120 s and is checked with `Linearizability.c
 | H2 | A | every 20 s, cut the leader off from the other nodes with `iptables` for 8 s, then heal |
 | H3 | A | as H2, but with `--read=stale`: the negative control |
 
-Three histories of H1 per layout and three of H2. The partition drops traffic between the
-leader's private address and the other nodes' private addresses only; SSH and the client's
-traffic are not touched. Because the client lives on d3, node 3 is never the one partitioned: if
-node 3 leads at a partition tick, a follower is cut off instead and the log says so.
+Three histories of H1 per layout, three of H2 and two of H3.
+
+**How the partition works**, because the client shares d3 with node 3 and a partition by address
+alone would cut the client off as well. Nodes run as user `keel` and the client as root, and every
+rule matches packets *sent by `keel` processes* (`iptables -m owner`): the cut node stops sending
+to port 9001 on the other machines, and the other machines' nodes stop sending anything to it.
+The cut node can still answer the client, whose ports are not 9001, and the client can still reach
+everyone; SSH is not touched. A node on d3 cannot be cut this way without also silencing the
+other nodes' answers to the client, so node 3 is never the one partitioned: if node 3 leads at a
+partition tick, a follower is cut off instead and the event log says so.
 
 **How a history becomes checkable:**
 
@@ -159,6 +173,24 @@ node 3 leads at a partition tick, a follower is cut off instead and the log says
 with its counterexample, not retried away. H3 is expected to be rejected; if it is accepted, the
 run did not produce a stale read, and the control is reported as inconclusive rather than as
 evidence about the checker.
+
+## Reproducing it
+
+Everything above is `scripts/cluster/`. On three fresh Ubuntu 24.04 machines with root SSH between
+them, from a checkout of the commit under test on d3:
+
+```bash
+scripts/cluster/setup-host.sh node      # on d1 and d2
+scripts/cluster/setup-host.sh client    # on d3
+export D1=<private address> D2=<private address> D3=<private address>
+scripts/cluster/cluster.sh deploy a
+scripts/cluster/cluster.sh e1           # then e2, e3, e4
+scripts/cluster/cluster.sh deploy b
+scripts/cluster/cluster.sh e1           # then e2, e4
+```
+
+Each run leaves `history.tsv`, `events.tsv`, `kinds.tsv` and `summary.txt` under
+`results/<layout>/`, and `keel-bench check --history=...` rechecks any history offline.
 
 ## What this does not check
 
