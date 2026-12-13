@@ -68,3 +68,12 @@ worth doing first.
 **Serve reads only from the leader, no follower reads.** Simpler and correct, but throws
 away the read scaling that ReadIndex makes safe. `--stale` already exists for callers who
 want speed and know what they are giving up.
+
+## Measured, December 2026
+
+On a three-machine cluster ([results](../measurements/2026-12-cluster.md)), follower reads did not
+deliver the read scaling this note expected: at 64 clients, linearizable reads through followers
+reached 2,829/s against 3,339/s through the leader. Every read still costs the leader its own
+heartbeat round, and the node sends those heartbeats on a small pool shared by all peers. Follower
+reads still move serving off the leader. The scaling needs read rounds batched across reads, which
+this note's design allows and the implementation does not do yet.

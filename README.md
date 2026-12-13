@@ -187,8 +187,10 @@ usual bug:
 
 Heartbeats carry a round token so a response cannot be counted toward a round it does not belong to.
 Followers forward the request, get an index back, wait for their own state machine to reach it, and
-serve the read themselves — so reads scale with the cluster and stay linearizable. Nothing is appended
-to the log.
+serve the read themselves, so a read from any node stays linearizable. Nothing is appended to the log.
+It does not make reads scale with the cluster: the leader still runs one heartbeat round per read,
+wherever the read is served, and on a real cluster linearizable reads through followers topped out
+below reads served by the leader ([measured](docs/measurements/2026-12-cluster.md)).
 </details>
 
 ## What is implemented
@@ -251,11 +253,40 @@ mvn test -Dkeel.bench=true -Dtest=SegmentedLogThroughputTest \
 
 That last benchmark row is the most useful number here. A durable write costs about 3ms on this
 hardware, so batching a whole `Ready` into one fsync is worth roughly **60x**. That measurement is why
-the core hands the driver a batch instead of a stream of instructions.
+the core hands the driver a batch instead of a stream of instructions. On a real cluster the node
+drains a batch after every proposal, so under load a batch rarely holds more than one write, and
+the gain is not yet collected (below).
 
 The unsynced figure moves by a factor of two between runs on a laptop, which is worth saying rather
 than quietly picking the best one. The two fsync rows are stable, and they are the ones that describe
 what the store actually promises.
+
+### On a real cluster
+
+Three DigitalOcean `c-4` machines (4 dedicated vCPU, local SSD) in one region, private network,
+no TLS, closed-loop clients on one of the three machines. The
+[protocol](docs/measurements/2026-12-cluster-protocol.md) was committed before the run, and the
+[results](docs/measurements/2026-12-cluster.md) hold every table, the raw output, and the deviations.
+
+| | 3 nodes | 5 nodes on 3 machines |
+| --- | ---: | ---: |
+| Put, one client | 191/s, p50 **5.05 ms**, p99 7.96 ms | 168/s, p50 5.77 ms |
+| Put, saturated | **~400/s** | ~235/s |
+| Linearizable read from the leader, one client | p50 **0.90 ms** | p50 1.06 ms |
+| Linearizable reads at 64 clients, from leader / from followers | 3,339/s / 2,829/s | 1,569/s / 1,388/s |
+| Stale reads at 64 clients, all nodes | 17,958/s | 18,734/s |
+| Leader kill issued to first acknowledged write, p50 / max of 20 | 2.26 s / 4.41 s | 1.88 s / 2.93 s |
+
+Twelve client histories recorded on that cluster, **740,893 operations** under process kills, network
+partitions and a membership change, were all accepted by the linearizability checker, and the
+deliberately stale control was rejected both times. That is evidence under those faults, not
+Jepsen-style testing.
+
+What it found: writes cost about one `fsync` each, because nothing batches proposals yet; every
+linearizable read costs the leader a heartbeat round, so follower reads do not raise the read
+ceiling; and **a partition that cuts off a single follower stopped the whole cluster until it
+healed**, which a killed follower did not. The results trace the last one to how the node sends to
+its peers.
 
 ## Deploying it
 
