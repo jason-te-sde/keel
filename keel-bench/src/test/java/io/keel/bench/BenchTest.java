@@ -100,6 +100,24 @@ class BenchTest {
         assertTrue(summary.contains("verdict: LINEARIZABLE"), summary);
     }
 
+    @Test
+    @DisplayName("a checked run refuses a store that already holds keys, because the checker assumes it is empty")
+    void checkedRunRefusesANonEmptyStore() throws IOException {
+        String cluster = startCluster();
+        String[] first = {"run", "--cluster=" + cluster, "--workers=2", "--duration=1", "--mix=put:1",
+            "--keys=8", "--out=" + dir.resolve("first")};
+        assertEquals(0, Bench.execute(first, out), output());
+
+        String[] checked = {"run", "--cluster=" + cluster, "--workers=2", "--duration=1", "--mix=put:1",
+            "--keys=8", "--check", "--out=" + dir.resolve("second")};
+        int code = Bench.execute(checked, out);
+
+        assertEquals(2, code, output());
+        assertTrue(output().contains("empty"), output());
+        assertTrue(Files.notExists(dir.resolve("second").resolve("history.tsv")),
+                "nothing should have been run or recorded");
+    }
+
     private String startCluster() throws IOException {
         List<String> members = new ArrayList<>();
         for (int id = 1; id <= 3; id++) {

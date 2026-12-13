@@ -4,6 +4,7 @@ import io.keel.bench.HistoryCheck.Verdict;
 import io.keel.bench.Recorded.Kind;
 import io.keel.bench.Report.FailoverTrial;
 import io.keel.bench.Report.KindSummary;
+import io.keel.node.KeelClient;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
@@ -59,7 +60,8 @@ public final class Bench {
               --start-cmd=TEMPLATE
               --partition-cmd=TEMPLATE
               --heal-cmd=TEMPLATE
-              --check                run the linearizability checker on the history
+              --check                run the linearizability checker on the history;
+                                     refuses to start unless every node holds no keys
             """;
 
     private Bench() {}
@@ -130,6 +132,14 @@ public final class Bench {
                         .protect(parseIds(flags.getOrDefault("protect", "")))
                         .build();
 
+        if (flags.containsKey("check")) {
+            String refusal = nonEmptyStore(cluster);
+            if (refusal != null) {
+                out.println("error: " + refusal);
+                return 2;
+            }
+        }
+
         Run.Result result = Run.execute(config);
 
         Files.createDirectories(dir);
@@ -160,6 +170,29 @@ public final class Bench {
         Files.writeString(dir.resolve("summary.txt"), summary.toString(), StandardCharsets.UTF_8);
         out.print(summary);
         return code;
+    }
+
+    /**
+     * The checker starts every key absent, so a value left by an earlier run would look like a read
+     * of something never written. Returns why the run must not start, or null if no reachable node
+     * holds a key.
+     */
+    private static String nonEmptyStore(Map<Long, String> cluster) {
+        try (KeelClient client = new KeelClient(cluster, 2_000)) {
+            for (long id : cluster.keySet()) {
+                long keys;
+                try {
+                    keys = client.status(id).getKeys();
+                } catch (RuntimeException unreachable) {
+                    continue;
+                }
+                if (keys > 0) {
+                    return "--check needs an empty store, but node " + id + " already holds " + keys
+                            + " keys; reset the cluster first";
+                }
+            }
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------------------------------------
