@@ -1,0 +1,4 @@
+20 remove 2
+40 exec ssh -o BatchMode=yes root@10.120.0.6 'systemctl kill -s KILL keel@2; rm -rf /var/lib/keel/2'
+41 start 4
+42 add 4 10.120.0.6:9004

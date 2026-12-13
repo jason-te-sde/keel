@@ -1,0 +1,72 @@
+keel-bench run
+args: --cluster=1=10.120.0.5:9001,2=10.120.0.6:9001,3=10.120.0.7:9001 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=get:5,put:4,cas:1 --workers=12 --keys=32 --value-bytes=16 --duration=120 --schedule=/root/keel/results/a/e4/kills.schedule --protect=3 --check --out=/root/keel/results/a/e4/h1-kills-s3 --seed=3
+window: 120.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET          29241        0      78       243.7    13.80    42.78   106.80  4761.69
+PUT          23297        0       0       194.1    13.57    28.59    54.19  1918.17
+CAS           5670        0       0        47.3    13.55    29.26    56.77  1647.54
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+1            12091       100.8    11.54    33.64    82.69  3367.19
+2             8573        71.4    13.93    39.78   102.50  3121.93
+3             8577        71.5    16.91    58.12   144.09  4761.69
+
+acknowledged per second from the start of the run
+206 313 424 461 479 515 511 500 440 530
+573 150 271 533 512 553 387 476 581 540
+528 611 661 648 643 667 712 681 674 656
+141 53 0 378 491 506 457 534 541 392
+313 402 499 545 531 520 595 549 634 636
+284 219 483 566 620 578 541 161 454 550
+470 509 610 571 564 611 607 215 483 610
+444 0 204 491 562 528 583 567 419 520
+340 484 555 577 658 556 605 624 591 623
+287 98 283 508 547 490 383 409 587 592
+549 634 589 646 661 659 511 714 492 384
+577 216 368 482 541 529 378 251 488 565
+
+
+failover trials, ms from the kill being issued
+victim  kill cmd  election  first write  write gap
+2         1240.4    2042.2       2375.1     2371.5
+1         1196.4    1988.8       3106.2     3104.5
+3          467.7    1135.3       1355.1     1355.4
+1          741.9    1628.6       2411.7     2387.6
+2         1210.3    1874.8       2312.9     2315.0
+1         1320.9    1836.6       1907.0     1905.3
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -1.067 LEADER       2   true     19.9  term=1
+   10.001 KILL         2   true   1240.4  exit=1
+   12.043 LEADER       1   true      0.8  term=2
+   15.000 START        2  false    376.0  exit=0
+   20.003 KILL         3  false    919.2  exit=1
+   25.000 START        3  false    329.7  exit=0
+   30.000 KILL         1   true   1196.4  exit=1
+   31.989 LEADER       3   true      1.2  term=3
+   35.000 START        1  false    384.3  exit=0
+   40.000 KILL         2  false    672.3  exit=1
+   45.000 START        2  false    388.7  exit=0
+   50.000 KILL         3   true    467.7  exit=1
+   51.135 LEADER       1   true      1.8  term=4
+   55.000 START        3  false    344.5  exit=0
+   60.000 KILL         2  false    672.3  exit=1
+   65.000 START        2  false    396.6  exit=0
+   70.000 KILL         1   true    741.9  exit=1
+   71.629 LEADER       2   true      1.0  term=5
+   75.000 START        1  false    409.3  exit=0
+   80.000 KILL         3  false    391.0  exit=1
+   85.000 START        3  false    739.1  exit=0
+   90.000 KILL         2   true   1210.3  exit=1
+   91.875 LEADER       1   true      3.3  term=6
+   95.000 START        2  false    395.4  exit=0
+  100.000 KILL         2  false    426.8  exit=1
+  105.000 START        2  false    409.2  exit=0
+  110.000 KILL         1   true   1320.9  exit=1
+  111.837 LEADER       2   true      1.5  term=7
+  115.000 START        1  false    393.0  exit=0
+
+verdict: LINEARIZABLE (58220 operations checked, 0 failed reads dropped, 0 writes of unknown outcome, 63698 states)

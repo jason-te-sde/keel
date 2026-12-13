@@ -1,0 +1,74 @@
+keel-bench run
+args: --cluster=1=10.120.0.5:9001,2=10.120.0.6:9001,3=10.120.0.7:9001,4=10.120.0.5:9004,5=10.120.0.6:9005 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=get:5,put:4,cas:1 --workers=12 --keys=32 --value-bytes=16 --duration=120 --schedule=/root/keel/results/b/e4/kills.schedule --protect=3 --check --out=/root/keel/results/b/e4/h1-kills-s1 --seed=1
+window: 120.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET          20917        0      65       174.3    21.30    74.70   153.70  3922.47
+PUT          16734        0       0       139.5    19.60    40.40    66.82  1923.62
+CAS           4282        0       0        35.7    19.55    40.66    63.32  1914.31
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+1             4666        38.9    19.94    69.03   171.18  3267.76
+2             4423        36.9    24.69    84.58   205.16  3171.91
+3             3654        30.5    18.39    59.87    99.66  3922.47
+4             4506        37.6    18.91    65.19    97.91  3635.86
+5             3668        30.6    27.50    87.55   163.38  2083.91
+
+acknowledged per second from the start of the run
+146 169 187 224 240 231 269 285 314 333
+290 0 177 419 460 420 422 444 466 439
+459 225 368 431 441 425 427 399 421 456
+77 136 384 412 396 421 432 334 235 239
+188 170 390 437 405 442 456 439 419 464
+173 0 149 242 223 220 234 187 292 411
+392 410 448 365 409 410 466 444 469 330
+161 69 353 394 417 429 330 395 400 416
+331 458 428 443 435 450 425 464 425 463
+325 77 357 422 438 439 423 436 453 396
+448 411 381 457 438 453 481 286 234 377
+331 0 133 420 452 450 454 391 436 311
+
+
+failover trials, ms from the kill being issued
+victim  kill cmd  election  first write  write gap
+1          943.6    1492.8       2483.8     2456.9
+4          686.5    1164.3       1449.1     1453.7
+1          759.2    1567.0       2330.1     2304.9
+3          920.7    1427.3       1780.0     1781.8
+1          754.9    1279.3       1638.5     1645.9
+2          773.6    1540.8       2667.1     2662.3
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -0.425 LEADER       1   true     62.7  term=1
+   10.001 KILL         1   true    943.6  exit=1
+   11.493 LEADER       4   true      1.2  term=2
+   15.002 START        1  false    477.0  exit=0
+   20.000 KILL         3  false    429.1  exit=1
+   25.000 START        3  false    353.0  exit=0
+   30.000 KILL         4   true    686.5  exit=1
+   31.164 LEADER       1   true      0.7  term=3
+   35.000 START        4  false    472.4  exit=0
+   40.000 KILL         2  false   1071.3  exit=1
+   45.000 START        2  false    413.3  exit=0
+   50.000 KILL         1   true    759.2  exit=1
+   51.567 LEADER       3   true      1.3  term=4
+   55.000 START        1  false    401.8  exit=0
+   60.000 KILL         2  false    786.4  exit=1
+   65.000 START        2  false    426.4  exit=0
+   70.000 KILL         3   true    920.7  exit=1
+   71.427 LEADER       1   true      1.7  term=5
+   75.000 START        3  false    378.7  exit=0
+   80.000 KILL         3  false    406.0  exit=1
+   85.001 START        3  false    358.5  exit=0
+   90.000 KILL         1   true    754.9  exit=1
+   91.280 LEADER       2   true      1.4  term=6
+   95.000 START        1  false    421.4  exit=0
+  100.000 KILL         1  false    410.5  exit=1
+  105.000 START        1  false    409.1  exit=0
+  110.000 KILL         2   true    773.6  exit=1
+  111.541 LEADER       4   true      1.2  term=7
+  115.000 START        2  false    409.5  exit=0
+
+verdict: LINEARIZABLE (41944 operations checked, 0 failed reads dropped, 0 writes of unknown outcome, 45191 states)

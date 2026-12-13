@@ -1,0 +1,144 @@
+keel-bench run
+args: --cluster=1=10.120.0.5:9001,2=10.120.0.6:9001,3=10.120.0.7:9001 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=put:1 --workers=16 --duration=410 --keys=1000 --schedule=/root/keel/results/a/e2.schedule --check --out=/root/keel/results/a/e2
+window: 410.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET              0        0       0         0.0     0.00     0.00     0.00     0.00
+PUT         133757        0       0       326.2    42.43    60.24   111.19  3753.45
+CAS              0        0       0         0.0     0.00     0.00     0.00     0.00
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+
+acknowledged per second from the start of the run
+181 272 220 245 301 314 287 34 254 288
+174 0 0 0 201 274 341 335 343 336
+344 346 364 366 367 359 377 335 328 352
+156 151 382 390 384 385 391 402 412 405
+327 232 271 372 385 385 403 385 408 411
+380 75 92 348 357 359 373 355 367 383
+364 335 319 358 379 385 370 385 334 400
+388 111 192 344 375 372 381 384 383 367
+364 333 339 358 344 376 392 391 405 336
+262 163 376 378 367 295 392 390 393 382
+306 344 248 333 340 317 289 357 375 363
+338 0 206 385 403 374 373 413 407 387
+416 335 225 348 376 363 387 356 351 398
+240 96 272 332 330 354 332 343 330 351
+249 321 336 307 364 369 374 364 326 366
+145 171 379 375 390 404 407 413 408 405
+199 259 377 381 371 391 397 407 396 411
+386 118 0 187 357 316 360 372 356 385
+382 272 325 357 363 396 337 386 396 389
+293 96 359 371 372 372 381 366 377 381
+371 312 312 382 353 352 370 302 361 376
+145 33 364 360 387 382 386 392 397 409
+365 325 323 348 140 322 368 350 361 382
+385 64 223 320 337 337 336 352 343 336
+295 291 316 354 364 287 368 378 377 378
+258 0 224 368 384 391 393 398 388 398
+361 228 299 393 389 400 381 324 351 415
+226 11 293 368 369 353 368 377 251 364
+326 348 369 284 376 392 391 396 390 380
+384 96 0 139 363 342 392 377 391 389
+374 343 331 360 387 368 395 366 395 404
+382 100 295 361 380 378 301 383 378 396
+379 289 59 368 336 323 346 350 195 370
+378 12 159 347 382 384 389 399 395 394
+405 389 400 360 382 387 288 297 323 328
+221 112 300 320 318 70 238 336 333 365
+353 177 316 329 339 353 362 241 369 357
+142 32 338 334 356 370 369 374 382 385
+380 394 398 391 404 335 317 362 374 352
+356 28 0 303 250 349 364 374 358 383
+246 322 337 363 371 324 331 390 378 334
+
+
+failover trials, ms from the kill being issued
+victim  kill cmd  election  first write  write gap
+2          689.9    3548.5       4413.4     4359.4
+3          439.8    1141.9       1598.7     1570.1
+1         1190.1    2649.5       2695.7     2678.0
+2         1280.3    1950.8       2502.9     2453.7
+1          700.1    1196.1       1571.9     1525.0
+3          930.4    1476.1       2498.2     2466.8
+2          607.8    1173.2       1757.9     1715.0
+3          407.2     988.7       1575.9     1546.1
+1         1327.0    2782.2       3498.2     3446.4
+2          742.9    1315.1       1634.0     1586.8
+3          410.6     949.3       1938.0     1905.4
+2         1170.9    1675.0       2344.9     2294.3
+3          901.6    1446.9       2436.6     2388.2
+2          669.0    1258.9       1994.8     1963.2
+1         1253.4    2853.4       3621.7     3574.0
+2         1304.6    1821.1       2180.5     2131.7
+3         1038.5    1704.6       2597.8     2552.7
+2          653.5    1231.6       1643.3     1587.7
+3          415.7     948.9       1953.9     1904.8
+2         1078.1    2245.8       3199.5     3152.0
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -1.481 LEADER       2   true     64.7  term=1
+   10.001 KILL         2   true    689.9  exit=1
+   13.550 LEADER       3   true      0.6  term=2
+   18.000 START        2  false    404.6  exit=0
+   30.000 KILL         3   true    439.8  exit=1
+   31.142 LEADER       1   true      4.1  term=3
+   38.000 START        3  false    327.4  exit=0
+   50.000 KILL         1   true   1190.1  exit=1
+   52.650 LEADER       2   true     18.7  term=5
+   58.000 START        1  false    368.9  exit=0
+   70.000 KILL         2   true   1280.3  exit=1
+   71.951 LEADER       1   true      1.6  term=6
+   78.000 START        2  false    395.8  exit=0
+   90.000 KILL         1   true    700.1  exit=1
+   91.196 LEADER       3   true      6.0  term=7
+   98.000 START        1  false    388.6  exit=0
+  110.000 KILL         3   true    930.4  exit=1
+  111.476 LEADER       2   true      3.1  term=8
+  118.000 START        3  false    354.7  exit=0
+  130.000 KILL         2   true    607.8  exit=1
+  131.173 LEADER       3   true      0.8  term=9
+  138.000 START        2  false    700.1  exit=0
+  150.000 KILL         3   true    407.2  exit=1
+  150.989 LEADER       1   true      3.2  term=10
+  158.000 START        3  false    331.7  exit=0
+  170.000 KILL         1   true   1327.0  exit=1
+  172.782 LEADER       2   true      1.6  term=11
+  178.000 START        1  false    386.0  exit=0
+  190.000 KILL         2   true    742.9  exit=1
+  191.315 LEADER       3   true      6.2  term=12
+  198.000 START        2  false    391.6  exit=0
+  210.000 KILL         3   true    410.6  exit=1
+  210.949 LEADER       2   true      2.1  term=13
+  218.000 START        3  false    317.2  exit=0
+  230.000 KILL         2   true   1170.9  exit=1
+  231.675 LEADER       3   true      1.0  term=14
+  238.000 START        2  false    379.6  exit=0
+  250.000 KILL         3   true    901.6  exit=1
+  251.447 LEADER       2   true      3.6  term=15
+  258.000 START        3  false    374.3  exit=0
+  270.000 KILL         2   true    669.0  exit=1
+  271.259 LEADER       1   true      2.2  term=16
+  278.000 START        2  false    385.3  exit=0
+  290.000 KILL         1   true   1253.4  exit=1
+  292.854 LEADER       2   true      2.5  term=18
+  298.000 START        1  false    391.4  exit=0
+  310.000 KILL         2   true   1304.6  exit=1
+  311.821 LEADER       3   true      0.4  term=19
+  318.000 START        2  false    385.4  exit=0
+  330.000 KILL         3   true   1038.5  exit=1
+  331.705 LEADER       2   true      2.5  term=20
+  338.000 START        3  false    318.4  exit=0
+  350.000 KILL         2   true    653.5  exit=1
+  351.232 LEADER       3   true      0.6  term=21
+  358.000 START        2  false    384.9  exit=0
+  370.000 KILL         3   true    415.7  exit=1
+  370.949 LEADER       2   true      0.8  term=22
+  378.000 START        3  false    330.1  exit=0
+  390.000 KILL         2   true   1078.1  exit=1
+  392.246 LEADER       1   true      0.5  term=23
+  398.000 START        2  false    356.6  exit=0
+
+verdict: LINEARIZABLE (133773 operations checked, 0 failed reads dropped, 0 writes of unknown outcome, 133773 states)

@@ -1,0 +1,3 @@
+started_ns	finished_ns	type	node	leader	detail
+6064748728341	6064914558505	LEADER	2	true	term=1
+6067385639097	6067386442657	LEADER	3	true	term=2
