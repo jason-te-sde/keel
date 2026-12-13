@@ -1,0 +1,22 @@
+keel-bench run
+args: --cluster=1=10.120.0.5:9001,2=10.120.0.6:9001,3=10.120.0.7:9001,4=10.120.0.5:9004,5=10.120.0.6:9005 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=get:1 --read=stale --read-from=all --workers=1 --warmup=5 --duration=30 --keys=10000 --seed=3 --out=/root/keel/results/b/e1/get-stale-all-w1-r3
+window: 30.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET          89488        0       0      2982.9     0.31     0.49     0.59    23.79
+PUT              0        0       0         0.0     0.00     0.00     0.00     0.00
+CAS              0        0       0         0.0     0.00     0.00     0.00     0.00
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+1            89488      2982.9     0.31     0.49     0.59    23.79
+
+acknowledged per second from the start of the run
+612 1319 1578 2005 2111 2267 2475 2794 3443 2971
+2853 3057 2937 2827 3281 3270 3278 3174 3240 3173
+3077 2669 3000 2951 3063 3023 3082 3100 2808 3014
+3039 2970 2947 2793 2912 
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -0.177 LEADER       3   true     55.2  term=2

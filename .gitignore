@@ -20,3 +20,6 @@ replay_pid*.log
 
 # Local cluster scratch data from scripts/local-cluster.sh
 /run/
+
+# Measurement output written by scripts/cluster/cluster.sh on the client machine
+/results/

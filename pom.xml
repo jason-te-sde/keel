@@ -51,6 +51,7 @@
     <module>keel-kv</module>
     <module>keel-testkit</module>
     <module>keel-node</module>
+    <module>keel-bench</module>
   </modules>
 
   <properties>
@@ -145,6 +146,16 @@
       <dependency>
         <groupId>io.github.jason-te-sde</groupId>
         <artifactId>keel-kv</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.jason-te-sde</groupId>
+        <artifactId>keel-testkit</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.jason-te-sde</groupId>
+        <artifactId>keel-node</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>
@@ -324,6 +335,11 @@
               <!-- Deliberately manual: a release should be looked at in the portal before it
                    becomes permanent, because a published version can never be replaced. -->
               <autoPublish>false</autoPublish>
+              <!-- A measurement harness for this repository. Nothing should depend on it, and a
+                   version on Central could never be withdrawn. -->
+              <excludeArtifacts>
+                <artifact>keel-bench</artifact>
+              </excludeArtifacts>
             </configuration>
           </plugin>
         </plugins>

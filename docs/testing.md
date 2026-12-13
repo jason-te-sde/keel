@@ -74,6 +74,14 @@ Operations whose outcome the client never learned are tried both ways: applied, 
 applied. There is also a test that this generosity does not extend to accepting any
 response at all.
 
+## Outside the simulator
+
+The same checker has been run once on histories that real clients recorded against a real cluster:
+three machines, process kills, network partitions and a membership change, 12 histories and 740,893
+operations, all accepted, with a deliberately stale control rejected. That run is a measurement, not
+part of this suite, and nothing re-runs it on a change. The protocol, the results, and the list of
+faults it did not inject are in [`docs/measurements/`](measurements/2026-12-cluster.md).
+
 ## Reproducing a failure
 
 Simulation failures print the seed and tick:

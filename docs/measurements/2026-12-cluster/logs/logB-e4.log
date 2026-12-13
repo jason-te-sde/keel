@@ -1,0 +1,36 @@
+fresh cluster, leader 1
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+fresh cluster, leader 4
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@5.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@5.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+fresh cluster, leader 4
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@4.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@5.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@5.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@2.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@1.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
+Failed to kill unit keel@3.service: Failed to send signal SIGKILL to auxiliary processes: Invalid argument
