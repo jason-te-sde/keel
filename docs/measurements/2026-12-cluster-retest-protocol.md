@@ -1,5 +1,9 @@
 # Protocol: re-testing partitions after the sending fix (December 2026)
 
+**Status: not run.** The fix ([#86](https://github.com/jason-te-sde/keel/pull/86)) was merged and
+is verified by `PartitionIntegrationTest`, but the cloud re-test described here was not carried out,
+so nothing below has results. It stays as written, so a later run can follow it unchanged.
+
 Written and committed before the re-test, like [the first protocol](2026-12-cluster-protocol.md),
 so the numbers cannot choose what counts as fixed. Results go in
 [`2026-12-cluster.md`](2026-12-cluster.md), in a section of their own.
