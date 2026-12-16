@@ -82,6 +82,12 @@ operations, all accepted, with a deliberately stale control rejected. That run i
 part of this suite, and nothing re-runs it on a change. The protocol, the results, and the list of
 faults it did not inject are in [`docs/measurements/`](measurements/2026-12-cluster.md).
 
+That run found a bug this suite could not: a partition that cut off one follower stopped the whole
+cluster, because one silent peer could tie up all of the node's sending. The simulator hands
+messages between cores directly, so it never exercises the node's sending. `PartitionIntegrationTest`
+now covers it at the node level, with three nodes whose links run through TCP relays that can be
+paused the way a firewall drops packets.
+
 ## Reproducing a failure
 
 Simulation failures print the seed and tick:

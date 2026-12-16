@@ -74,6 +74,7 @@ want speed and know what they are giving up.
 On a three-machine cluster ([results](../measurements/2026-12-cluster.md)), follower reads did not
 deliver the read scaling this note expected: at 64 clients, linearizable reads through followers
 reached 2,829/s against 3,339/s through the leader. Every read still costs the leader its own
-heartbeat round, and the node sends those heartbeats on a small pool shared by all peers. Follower
-reads still move serving off the leader. The scaling needs read rounds batched across reads, which
+heartbeat round, and at the time the node sent those heartbeats on a small pool shared by all peers.
+That pool no longer carries Raft messages (#86); the read ceiling since then has not been measured.
+Follower reads still move serving off the leader. The scaling needs read rounds batched across reads, which
 this note's design allows and the implementation does not do yet.

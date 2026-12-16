@@ -19,8 +19,10 @@ scripts/cluster/tables.py docs/measurements/2026-12-cluster/a docs/measurements/
 One finding the protocol did not set out to look for: **cutting one node off with a partition stopped
 the whole cluster for as long as the partition lasted**, even when that node was a follower and the
 other two still formed a quorum. Killing a node did not. It is not a safety problem (every history was
-linearizable), but it is an availability one, and [E4](#e4-histories-under-faults) gives the evidence
-and the probable cause in the code.
+linearizable), but it is an availability one, and [E4](#e4-histories-under-faults) gives the evidence.
+**It has since been fixed** ([#86](https://github.com/jason-te-sde/keel/pull/86)), with the cause
+confirmed by a local test ([below](#fixed-after-the-measurement)); the fix has not been re-measured
+on this cluster.
 
 **Throughput and latency.** Three nodes on three `c-4` machines in one region, over the private
 network. One closed-loop client writes 191 puts/s at p50 5.05 ms and p99 7.96 ms. From four workers on,
@@ -161,7 +163,9 @@ sends: `KeelNode.dispatch` sends every Raft message as a blocking gRPC call on a
 threads shared by all peers**, and each linearizable read costs the leader one heartbeat per peer (plus
 the reply to the follower, for a follower read). Four threads at about 0.6 ms per call allow about
 3,400 rounds/s with two peers and half that with four, which is what layouts A and B measured. That is
-arithmetic on the code, not a profile. Reads by node, in the followers mode at 16 workers in layout A,
+arithmetic on the code, not a profile. The same pool was behind the partition stall below, and the
+fix took Raft messages off it, so this describes the commit measured here; the read ceiling after the
+fix has not been measured. Reads by node, in the followers mode at 16 workers in layout A,
 show that the client's own machine gives no advantage: node 1 (remote) p50 5.53 ms, node 3 (local)
 5.54 ms.
 
@@ -275,6 +279,41 @@ barely leave. That is the explanation the code and the timeline agree on; it was
 isolation after the machines were deleted, and confirming it is the first step of the fix (per-peer
 sending that cannot block another peer).
 
+### Fixed after the measurement
+
+Issue [#85](https://github.com/jason-te-sde/keel/issues/85), fixed in
+[#86](https://github.com/jason-te-sde/keel/pull/86). **Not re-measured on this cluster**: the
+evidence for the fix is the local test below, and nothing in the tables above was produced by the
+fixed code.
+
+**The cause, confirmed.** `PartitionIntegrationTest` runs three nodes on one machine whose links to
+each other all go through a TCP relay that can be paused. A paused relay behaves like the firewall
+rule used here: nothing is refused, and bytes are held until the heal. With one follower's links
+paused, the test reproduced the stall. During it, all four of the leader's sender threads were blocked
+in `ClientCalls.blockingUnaryCall`, called from `KeelNode.dispatch`; in the healthy window just before,
+all four were idle in `LinkedBlockingQueue.take`. So the explanation above was right: the silent peer
+held every thread, and the healthy follower's appends queued behind it.
+
+**The fix.** Raft messages are now sent through gRPC's asynchronous stub. A silent peer costs a
+pending call until its deadline, not a thread, so no peer can delay another peer's messages.
+Failures are still counted and dropped, which Raft tolerates. The thread pool is left for streaming
+snapshots, which already ran off the raft thread.
+
+**The test, before and after**, acknowledged writes from one client in two seconds:
+
+| Case | Before the fix | After the fix |
+| --- | --- | --- |
+| a follower cut off | 133 healthy, then **4** cut off | about 130 healthy, then about **196** cut off (three runs: 199, 195, 196) |
+| the leader cut off, counted from four seconds after a new leader is seen | 127 healthy, then **12** cut off | passes the same threshold |
+
+Both cases failed against the previous code and pass with the fix. They assert that throughput with a
+node cut off stays at least a quarter of the healthy figure. With a follower cut off, writes go up,
+because the leader has one fewer follower to send to. These are numbers from one laptop with the
+test's 20 ms tick, not cluster numbers.
+
+A [re-test protocol](2026-12-cluster-retest-protocol.md) for running the partition histories again
+on the same three machines was written and committed with the fix, but **it was not run**.
+
 ## What this did not check
 
 The protocol's list stands, and the deviations narrow it further:
@@ -285,8 +324,9 @@ The protocol's list stands, and the deviations narrow it further:
 - One membership change, without concurrent faults.
 - One region, one instance size, no TLS, 90 to 410 seconds per run.
 - Five nodes ran as five processes on three machines.
-- No CPU or `fsync` profile of the nodes, so the explanations of the write and read ceilings and of
-  the partition stall rest on the code and the shape of the numbers, not on a measured breakdown.
+- No CPU or `fsync` profile of the nodes, so the explanations of the write and read ceilings rest on
+  the code and the shape of the numbers, not on a measured breakdown. The partition stall's cause was
+  later confirmed by a local test, and its fix has not been re-measured on the cluster.
 
 ## Checking a history again
 
