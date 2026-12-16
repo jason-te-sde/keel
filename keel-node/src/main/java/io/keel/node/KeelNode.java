@@ -95,11 +95,11 @@ public final class KeelNode implements AutoCloseable {
     /** What a read returned, and the index it was answered at. */
     public record ReadAnswer(Optional<ByteString> value, long readIndex) {}
 
-    /** One peer's channel, with both a blocking stub and an async one for snapshot streams. */
-    private record PeerLink(
-            ManagedChannel channel,
-            RaftServiceGrpc.RaftServiceBlockingStub stub,
-            RaftServiceGrpc.RaftServiceStub asyncStub) {}
+    /**
+     * One peer's channel and its stub. Every call on it is asynchronous, so no peer can hold a thread
+     * that another peer's messages need.
+     */
+    private record PeerLink(ManagedChannel channel, RaftServiceGrpc.RaftServiceStub asyncStub) {}
 
     /** Bytes for a snapshot the leader is streaming to a follower, before its metadata is stepped. */
     private static final int SNAPSHOT_CHUNK_BYTES = 256 * 1024;
@@ -287,12 +287,7 @@ public final class KeelNode implements AutoCloseable {
             return;
         }
         ManagedChannel channel = channelTo(address);
-        peers.put(
-                peer,
-                new PeerLink(
-                        channel,
-                        RaftServiceGrpc.newBlockingStub(channel),
-                        RaftServiceGrpc.newStub(channel)));
+        peers.put(peer, new PeerLink(channel, RaftServiceGrpc.newStub(channel)));
         LOG.info("node {} connected to node {} at {}", options.nodeId(), peer, address);
     }
 
@@ -529,20 +524,44 @@ public final class KeelNode implements AutoCloseable {
             // follower holds a snapshot before the payload has landed.
             return;
         }
-        RaftEnvelope envelope = RaftCodec.toWire(message);
-        senders.execute(
-                () -> {
-                    try {
-                        link.stub()
-                                .withDeadlineAfter(options.tick().toMillis() * 4, TimeUnit.MILLISECONDS)
-                                .send(envelope);
-                    } catch (RuntimeException e) {
-                        // Raft treats a lost message as a lost message. Retries come from the next
-                        // heartbeat, so there is nothing to do but count it.
-                        metrics.peerSendFailed();
-                        LOG.debug("send to node {} failed: {}", message.to(), e.toString());
-                    }
-                });
+        // Asynchronous, so a peer that has gone silent costs a pending call until its deadline rather
+        // than a thread. Sends used to block on a pool shared by every peer: a follower cut off by a
+        // partition held all of its threads, messages to the healthy peers queued behind them, and the
+        // whole cluster stopped committing until the partition healed.
+        try {
+            link.asyncStub()
+                    .withDeadlineAfter(options.tick().toMillis() * 4, TimeUnit.MILLISECONDS)
+                    .send(RaftCodec.toWire(message), new SendOutcome(message.to()));
+        } catch (RuntimeException e) {
+            sendFailed(message.to(), e);
+        }
+    }
+
+    private void sendFailed(long peer, Throwable cause) {
+        // Raft treats a lost message as a lost message. Retries come from the next heartbeat, so
+        // there is nothing to do but count it.
+        metrics.peerSendFailed();
+        LOG.debug("send to node {} failed: {}", peer, cause.toString());
+    }
+
+    /** Counts a failed send; a successful one needs nothing, since answers travel as messages. */
+    private final class SendOutcome implements StreamObserver<SendAck> {
+        private final long peer;
+
+        SendOutcome(long peer) {
+            this.peer = peer;
+        }
+
+        @Override
+        public void onNext(SendAck ack) {}
+
+        @Override
+        public void onError(Throwable t) {
+            sendFailed(peer, t);
+        }
+
+        @Override
+        public void onCompleted() {}
     }
 
     /**

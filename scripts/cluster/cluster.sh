@@ -8,6 +8,7 @@
 #   cluster.sh deploy a|b    build the jar here, copy it everywhere, write each node's settings
 #   cluster.sh reset         wipe every node and start a fresh cluster led from d1 or d2
 #   cluster.sh e1 | e2 | e3 | e4    one experiment; results under results/<layout>/
+#   cluster.sh e5            the re-test after the sending fix; results under results/a-retest/
 #   cluster.sh bench ARGS... keel-bench run with this layout's cluster and fault commands
 set -eu
 
@@ -185,48 +186,88 @@ SCHEDULE
   ssh_to "$D2" "systemctl kill -s KILL keel@4; rm -rf /var/lib/keel/4 /etc/keel/4.env" || true
 }
 
+# One checked E4 history: history OUT_DIR SCHEDULE [bench args...]
 history() {
-  name=$1 schedule=$2
+  dir=$1 schedule=$2
   shift 2
   reset
   bench --mix=get:5,put:4,cas:1 --workers=12 --keys=32 --value-bytes=16 --duration=120 \
-    --schedule="$schedule" --protect=3 --check --out="$(out "e4/$name")" "$@" > /dev/null \
-    || echo "$name exited $?" >&2
+    --schedule="$schedule" --protect=3 --check --out="$dir" "$@" > /dev/null \
+    || echo "$(basename "$dir") exited $?" >&2
+}
+
+kills_schedule() {
+  : > "$1"
+  for at in 10 20 30 40 50 60 70 80 90 100 110; do
+    if [ $(( at / 10 % 2 )) = 1 ]; then target=leader; else target=follower; fi
+    echo "$at kill $target" >> "$1"
+    echo "$((at + 5)) start last" >> "$1"
+  done
+}
+
+partitions_schedule() {
+  : > "$1"
+  for at in 10 30 50 70 90; do
+    echo "$at partition leader" >> "$1"
+    echo "$((at + 8)) heal last" >> "$1"
+  done
 }
 
 e4() {
   dir=$(out e4)
   mkdir -p "$dir"
-  : > "$dir/kills.schedule"
-  for at in 10 20 30 40 50 60 70 80 90 100 110; do
-    if [ $(( at / 10 % 2 )) = 1 ]; then target=leader; else target=follower; fi
-    echo "$at kill $target" >> "$dir/kills.schedule"
-    echo "$((at + 5)) start last" >> "$dir/kills.schedule"
-  done
-  : > "$dir/partitions.schedule"
-  for at in 10 30 50 70 90; do
-    echo "$at partition leader" >> "$dir/partitions.schedule"
-    echo "$((at + 8)) heal last" >> "$dir/partitions.schedule"
-  done
+  kills_schedule "$dir/kills.schedule"
+  partitions_schedule "$dir/partitions.schedule"
   for seed in 1 2 3; do
-    history "h1-kills-s$seed" "$dir/kills.schedule" --seed="$seed"
+    history "$dir/h1-kills-s$seed" "$dir/kills.schedule" --seed="$seed"
   done
   if [ "$(layout)" = a ]; then
     for seed in 1 2 3; do
-      history "h2-partitions-s$seed" "$dir/partitions.schedule" --seed="$seed"
+      history "$dir/h2-partitions-s$seed" "$dir/partitions.schedule" --seed="$seed"
     done
     for seed in 1 2; do
-      history "h3-stale-control-s$seed" "$dir/partitions.schedule" --seed="$seed" --read=stale
+      history "$dir/h3-stale-control-s$seed" "$dir/partitions.schedule" --seed="$seed" --read=stale
     done
   fi
 }
 
-command=${1:?usage: cluster.sh deploy a|b | reset | e1 | e2 | e3 | e4 | bench ARGS...}
+# The re-test after the sending fix, docs/measurements/2026-12-cluster-retest-protocol.md: the
+# partition histories again, one kill history and one stale control, then a short E1.
+e5() {
+  [ "$(layout)" = a ] || { echo "e5 runs on layout a" >&2; exit 2; }
+  dir="$repo/results/a-retest"
+  mkdir -p "$dir/e4" "$dir/e1"
+  git -C "$repo" rev-parse HEAD > "$dir/commit"
+  kills_schedule "$dir/e4/kills.schedule"
+  partitions_schedule "$dir/e4/partitions.schedule"
+  for seed in 1 2 3; do
+    history "$dir/e4/h2-partitions-s$seed" "$dir/e4/partitions.schedule" --seed="$seed"
+  done
+  history "$dir/e4/h1-kills-s1" "$dir/e4/kills.schedule" --seed=1
+  history "$dir/e4/h3-stale-control-s1" "$dir/e4/partitions.schedule" --seed=1 --read=stale
+  reset
+  for workers in 1 16 64; do
+    bench --mix=put:1 --workers="$workers" --warmup=5 --duration=30 --keys=10000 --seed=1 \
+      --out="$dir/e1/put-w$workers-r1" > /dev/null
+  done
+  for mode in "linear leader" "linear followers" "stale all"; do
+    # shellcheck disable=SC2086 # split "linear leader" into its two words
+    set -- $mode
+    reset
+    bench --mix=put:1 --preload --workers=16 --duration=0 --keys=10000 --out="$dir/e1/preload-$1-$2" > /dev/null
+    for workers in 1 16 64; do
+      bench --mix=get:1 --read="$1" --read-from="$2" --workers="$workers" --warmup=5 --duration=30 \
+        --keys=10000 --seed=1 --out="$dir/e1/get-$1-$2-w$workers-r1" > /dev/null
+    done
+  done
+}
+
+command=${1:?usage: cluster.sh deploy a|b | reset | e1 | e2 | e3 | e4 | e5 | bench ARGS...}
 shift
 case "$command" in
   deploy) deploy "${1:?layout a or b}" ;;
   reset) reset ;;
-  e1|e2|e3|e4) "$command" ;;
+  e1|e2|e3|e4|e5) "$command" ;;
   bench) bench "$@" ;;
   *) echo "unknown command $command" >&2; exit 2 ;;
 esac
