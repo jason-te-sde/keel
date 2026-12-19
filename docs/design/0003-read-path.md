@@ -75,6 +75,8 @@ On a three-machine cluster ([results](../measurements/2026-12-cluster.md)), foll
 deliver the read scaling this note expected: at 64 clients, linearizable reads through followers
 reached 2,829/s against 3,339/s through the leader. Every read still costs the leader its own
 heartbeat round, and at the time the node sent those heartbeats on a small pool shared by all peers.
-That pool no longer carries Raft messages (#86); the read ceiling since then has not been measured.
+That pool no longer carries Raft messages (#86), and a re-test on the same kind of cluster measured
+6,848/s through the leader and 5,914/s through followers: about double, with followers still below
+the leader.
 Follower reads still move serving off the leader. The scaling needs read rounds batched across reads, which
 this note's design allows and the implementation does not do yet.

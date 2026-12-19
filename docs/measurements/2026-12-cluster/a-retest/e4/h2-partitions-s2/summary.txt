@@ -1,0 +1,46 @@
+keel-bench run
+args: --cluster=1=10.120.0.7:9001,2=10.120.0.8:9001,3=10.120.0.9:9001 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=get:5,put:4,cas:1 --workers=12 --keys=32 --value-bytes=16 --duration=120 --schedule=/root/keel/results/a-retest/e4/partitions.schedule --protect=3 --check --out=/root/keel/results/a-retest/e4/h2-partitions-s2 --seed=2
+window: 120.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET          37429        0      48       311.9    10.03    25.88    57.17 14223.60
+PUT          29632        0       0       246.9    12.19    26.11    41.83  2580.27
+CAS           7524        0       0        62.7    12.18    26.05    42.88  2580.28
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+1            13633       113.6    10.39    22.56    40.55  2635.23
+2             4424        36.9    18.06    44.56   806.05 14223.60
+3            19372       161.4     8.95    17.26    45.35  2480.74
+
+acknowledged per second from the start of the run
+205 320 346 398 402 414 430 427 423 437
+310 0 24 491 534 589 638 629 641 610
+687 694 709 730 813 384 477 446 739 527
+750 787 713 684 675 715 714 770 792 789
+704 743 801 732 331 565 643 625 770 490
+770 0 0 374 666 704 668 707 628 660
+673 683 653 691 672 572 600 735 722 801
+766 796 749 734 749 766 786 752 740 555
+682 739 766 785 817 729 736 720 706 685
+472 0 6 644 654 648 641 649 639 737
+678 638 722 672 716 569 772 716 679 744
+757 735 725 783 790 735 748 749 794 769
+
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -1.030 LEADER       2   true     20.6  term=1
+   10.026 PARTITION    2   true   1520.7  exit=0
+   11.698 LEADER       3   true      0.4  term=2
+   18.000 HEAL         2  false   1250.2  exit=0
+   30.001 PARTITION    2  false   1729.9  leader 3 is protected, chose follower; exit=0
+   38.000 HEAL         2  false   1219.4  exit=0
+   50.000 PARTITION    1  false   2486.5  leader 3 is protected, chose follower; exit=0
+   58.000 HEAL         1  false   1254.3  exit=0
+   70.000 PARTITION    2  false   2440.9  leader 3 is protected, chose follower; exit=0
+   78.000 HEAL         2  false   1225.8  exit=0
+   90.000 PARTITION    1  false   1664.3  leader 3 is protected, chose follower; exit=0
+   98.000 HEAL         1  false   1202.6  exit=0
+
+verdict: LINEARIZABLE (74597 operations checked, 0 failed reads dropped, 0 writes of unknown outcome, 76045 states)

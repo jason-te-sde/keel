@@ -282,12 +282,15 @@ partitions and a membership change, were all accepted by the linearizability che
 deliberately stale control was rejected both times. That is evidence under those faults, not
 Jepsen-style testing.
 
-The run also caught an availability bug, **now fixed** ([#86](https://github.com/jason-te-sde/keel/pull/86)):
+The run also caught an availability bug, **now fixed and re-measured** ([#86](https://github.com/jason-te-sde/keel/pull/86)):
 a partition that cut off a single follower used to stop the whole cluster until it healed, because
 one silent peer could tie up every thread the node sent with. Raft messages now go out
 asynchronously, and a test that runs three nodes through pausable network links holds the cluster
-to it: with a follower cut off, writes in two seconds went from 4 before the fix to about 196 after.
-The cluster itself has not been re-measured since the fix.
+to it. Re-run on the same kind of cluster with the same partition schedule, a cut-off follower now
+leaves throughput at **0.90 to 1.12** of its normal level, against 0.00 to 0.01 before, and every
+history stayed linearizable. The same change **doubled linearizable reads at 64 clients**, to 6,848/s
+from the leader and 5,914/s from followers
+([re-test](docs/measurements/2026-12-cluster.md#re-test-after-the-fix)).
 
 Two ceilings it measured remain: writes cost about one `fsync` each, because nothing batches
 proposals yet, and every linearizable read costs the leader a heartbeat round, so follower reads do

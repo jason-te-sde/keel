@@ -1,11 +1,14 @@
 # Results: a real multi-machine cluster (December 2026)
 
 Measured on 13 December 2026 at commit `35ca1c2`, following [the protocol](2026-12-cluster-protocol.md),
-which was committed before the first measurement. Issue #83. Everything `keel-bench` wrote is in
-[`2026-12-cluster/`](2026-12-cluster/), and every table below is regenerated from those files by
+which was committed before the first measurement. Issue #83. Partitions were re-tested after a fix
+on 19 December 2026 at commit `289a168` ([below](#re-test-after-the-fix)). Everything `keel-bench`
+wrote is in [`2026-12-cluster/`](2026-12-cluster/), and every table below is regenerated from those
+files by
 
 ```bash
-scripts/cluster/tables.py docs/measurements/2026-12-cluster/a docs/measurements/2026-12-cluster/b
+scripts/cluster/tables.py docs/measurements/2026-12-cluster/a docs/measurements/2026-12-cluster/b \
+    docs/measurements/2026-12-cluster/a-retest
 ```
 
 ## What is now measured, and what the answer was
@@ -21,8 +24,10 @@ the whole cluster for as long as the partition lasted**, even when that node was
 other two still formed a quorum. Killing a node did not. It is not a safety problem (every history was
 linearizable), but it is an availability one, and [E4](#e4-histories-under-faults) gives the evidence.
 **It has since been fixed** ([#86](https://github.com/jason-te-sde/keel/pull/86)), with the cause
-confirmed by a local test ([below](#fixed-after-the-measurement)); the fix has not been re-measured
-on this cluster.
+confirmed by a local test ([below](#fixed-after-the-measurement)), and **re-tested on the same kind
+of cluster** ([below](#re-test-after-the-fix)): with a follower cut off, throughput now holds at
+0.90 to 1.12 of its level outside partitions, against 0.00 to 0.01 before, and every history is still
+linearizable. The fix also doubled linearizable reads at 64 workers.
 
 **Throughput and latency.** Three nodes on three `c-4` machines in one region, over the private
 network. One closed-loop client writes 191 puts/s at p50 5.05 ms and p99 7.96 ms. From four workers on,
@@ -36,8 +41,10 @@ three machines every linearizable mode fell to about 1,400–1,600/s. The code e
 node does not matter: every linearizable read, wherever it is served, starts its own heartbeat round on
 the leader (`RaftNode.beginRead`), so the leader's sending sets the ceiling, and a follower read adds a
 forwarding hop and a reply. Only stale reads, which are not linearizable, scale with the nodes serving
-them. The README said follower reads make reads "scale with the cluster"; this change corrects that
-sentence.
+them. After the partition fix took Raft messages off the node's small sender pool, both linearizable
+modes doubled at 64 workers (6,848/s from the leader, 5,914/s from followers), and followers still
+stayed below the leader ([re-test](#re-test-after-the-fix)). The README said follower reads make
+reads "scale with the cluster"; this change corrects that sentence.
 
 **Linearizability.** Twelve histories recorded by real clients over a real network were accepted by
 `keel-testkit`'s checker: 740,893 operations under 106 process kills (40 leader kills in E2, 66 kills
@@ -164,8 +171,9 @@ threads shared by all peers**, and each linearizable read costs the leader one h
 the reply to the follower, for a follower read). Four threads at about 0.6 ms per call allow about
 3,400 rounds/s with two peers and half that with four, which is what layouts A and B measured. That is
 arithmetic on the code, not a profile. The same pool was behind the partition stall below, and the
-fix took Raft messages off it, so this describes the commit measured here; the read ceiling after the
-fix has not been measured. Reads by node, in the followers mode at 16 workers in layout A,
+fix took Raft messages off it, so this describes the commit measured here. After the fix, the same
+reads at 64 workers doubled ([re-test](#re-test-after-the-fix)), which supports this explanation.
+Reads by node, in the followers mode at 16 workers in layout A,
 show that the client's own machine gives no advantage: node 1 (remote) p50 5.53 ms, node 3 (local)
 5.54 ms.
 
@@ -282,9 +290,9 @@ sending that cannot block another peer).
 ### Fixed after the measurement
 
 Issue [#85](https://github.com/jason-te-sde/keel/issues/85), fixed in
-[#86](https://github.com/jason-te-sde/keel/pull/86). **Not re-measured on this cluster**: the
-evidence for the fix is the local test below, and nothing in the tables above was produced by the
-fixed code.
+[#86](https://github.com/jason-te-sde/keel/pull/86). Nothing in the tables above was produced by the
+fixed code. The fix was confirmed first by the local test below, then on the cluster
+([re-test](#re-test-after-the-fix)).
 
 **The cause, confirmed.** `PartitionIntegrationTest` runs three nodes on one machine whose links to
 each other all go through a TCP relay that can be paused. A paused relay behaves like the firewall
@@ -311,8 +319,143 @@ node cut off stays at least a quarter of the healthy figure. With a follower cut
 because the leader has one fewer follower to send to. These are numbers from one laptop with the
 test's 20 ms tick, not cluster numbers.
 
-A [re-test protocol](2026-12-cluster-retest-protocol.md) for running the partition histories again
-on the same three machines was written and committed with the fix, but **it was not run**.
+A [re-test protocol](2026-12-cluster-retest-protocol.md) was written and committed with the fix,
+before the re-test below.
+
+## Re-test after the fix
+
+Run on 19 December 2026 at commit `289a168` (the fix, #86, and its documentation), following the
+[re-test protocol](2026-12-cluster-retest-protocol.md). Everything `keel-bench` wrote is in
+[`2026-12-cluster/a-retest/`](2026-12-cluster/a-retest/), and the tables come from the
+`tables.py` command at the top of this page.
+
+**Against the protocol's criteria:**
+
+| Criterion, fixed before the run | Result |
+| --- | --- |
+| Partition and kill histories linearizable, stale control rejected | **met**: 4 of 4 linearizable, the control rejected |
+| Every follower partition at ≥ 0.5 of the median outside partitions | **met**: 11 of 11, at 0.90 to 1.12 (first run: 0.00 to 0.01) |
+| Every leader partition's last 3 s at ≥ 0.5 of that median | **met**: 4 of 4, at 0.79 to 0.99 |
+| Linearizable reads at 64 workers up ≥ 25%, if the pool explanation was right | **met**: up 105% from the leader, 109% from followers |
+| Writes within 15% of the first run's medians | **met at 16 and 64 workers** (−5%, +7%); **missed at 1 worker** (+48%) |
+
+**Machines.** Three new `c-4` in `sfo2`, set up and run exactly as layout A, but not the same
+machines and not identical ones ([readings](2026-12-cluster/logs/retest-hosts.txt)). d2 and d3 had
+the first run's CPU (Xeon Platinum 8168). d1, which held node 1 and led every E1 run, had a Xeon
+Platinum 8280 and a much faster disk: a 4 KiB `O_DSYNC` write took 0.34 ms there against 1.9 to
+2.4 ms on d2 and d3, and 1.4 to 2.0 ms on all three machines in the first run. Average private
+round trips were 0.6 to 0.9 ms. Created 03:53 UTC, deleted 06:04 UTC, about $0.81; about $0.65 of
+that was the machines idling after the run ended at 04:19 UTC, before they were deleted.
+
+**Deviation.** `cluster.sh e5` ran the first partition history and the whole short E1 correctly, but
+the other four histories exited at once: `history()` assigned the variable `dir`, which `e5` also
+uses, so each later history looked for its schedule under the previous run's directory
+([log](2026-12-cluster/logs/retest-e5.log)). Those four were run straight afterwards on the same
+cluster, with the same commands and the intended paths ([script](2026-12-cluster/logs/retest-pass2.sh),
+[log](2026-12-cluster/logs/retest-pass2.log)). Every run in the protocol therefore exists once, but
+four histories ran after E1 instead of before it. Every run starts from a wiped cluster, so the order
+should not matter. `history()` is fixed in the same change as these results.
+
+### Safety
+
+12 workers, 32 keys, `get:5,put:4,cas:1`, linearizable reads from all nodes, 120 s per history, the
+first run's schedules and seeds.
+
+| Run | Faults | Operations checked | Unknown writes | Verdict |
+| --- | --- | ---: | ---: | --- |
+| H2 s1 | partition every 20 s | 75,673 | 0 | LINEARIZABLE |
+| H2 s2 | partition every 20 s | 74,597 | 0 | LINEARIZABLE |
+| H2 s3 | partition every 20 s | 74,451 | 0 | LINEARIZABLE |
+| H1 s1 | kill -9 every 10 s | 62,105 | 0 | LINEARIZABLE |
+| H3 s1 | as H2, stale reads (control) | 76,030 | 0 | NOT_LINEARIZABLE |
+
+The control was rejected with a counterexample on key `k11`. Each partition history checked 43% to
+49% more operations than the same seed in the first run, in the same 120 s, because the cluster kept
+serving through its partitions.
+
+### Partitions
+
+Acknowledged operations per second while each partition held, with the definitions in `tables.py`
+that the protocol fixed: "while it held" is every whole second after the partition command returned
+and before the heal; "outside" is every second after warm-up that no partition touches.
+
+| run | cut off | seconds | median while cut off | last 3 s | median outside | ratio |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| e4/h2-partitions-s1 | node 1 (leader) | 6 | 532 | 567 | 715 | 0.74 |
+| e4/h2-partitions-s1 | node 2 (follower) | 6 | 693 | 655 | 715 | 0.97 |
+| e4/h2-partitions-s1 | node 1 (follower) | 5 | 659 | 648 | 715 | 0.92 |
+| e4/h2-partitions-s1 | node 1 (follower) | 6 | 672 | 692 | 715 | 0.94 |
+| e4/h2-partitions-s1 | node 1 (follower) | 6 | 705 | 712 | 715 | 0.99 |
+| e4/h2-partitions-s2 | node 2 (leader) | 6 | 562 | 629 | 720 | 0.78 |
+| e4/h2-partitions-s2 | node 2 (follower) | 6 | 714 | 715 | 720 | 0.99 |
+| e4/h2-partitions-s2 | node 1 (follower) | 5 | 668 | 704 | 720 | 0.93 |
+| e4/h2-partitions-s2 | node 2 (follower) | 5 | 752 | 766 | 720 | 1.04 |
+| e4/h2-partitions-s2 | node 1 (follower) | 6 | 646 | 648 | 720 | 0.90 |
+| e4/h2-partitions-s3 | node 1 (leader) | 6 | 560 | 601 | 686 | 0.82 |
+| e4/h2-partitions-s3 | node 2 (leader) | 6 | 633 | 676 | 686 | 0.92 |
+| e4/h2-partitions-s3 | node 2 (follower) | 5 | 765 | 765 | 686 | 1.12 |
+| e4/h2-partitions-s3 | node 2 (follower) | 6 | 763 | 771 | 686 | 1.11 |
+| e4/h2-partitions-s3 | node 1 (follower) | 6 | 626 | 633 | 686 | 0.91 |
+
+The same table for the first run, from the same command, has every ratio at 0.00 or 0.01.
+`h2-partitions-s1` second by second, the same seed and schedule as the timeline
+[above](#a-partition-of-one-follower-stops-the-cluster); partitions were issued at 10, 30, 50, 70
+and 90 s and healed 8 s later, the first one cutting off the leader:
+
+```
+  0- 19:  261  329  418  418  467  468  488  516  531  540  442    0    6  458  504  560  567  585  513  461
+ 20- 39:  585  598  636  617  654  712  699  680  749  681  724  736  732  703  733  610  655  683  599  643
+ 40- 59:  680  711  713  646  377  631  648  755  769  780  783   17  440  686  738  648  659  631  646  683
+ 60- 79:  510  734  729  684  715  729  740  792  759  790  443    0  425  673  670  699  654  692  694  662
+ 80- 99:  701  714  697  626  625  647  764  728  756  725  460  426  713  698  681  715  694  712  629  661
+100-119:  715  741  712  822  778  758  801  760  724  691  726  724  705  666  691  791  775  795  779  739
+```
+
+A leader partition now costs about two seconds while a new leader is elected and the clients find
+it. A follower partition usually costs nothing. **One thing the criteria do not see:** while a
+partition was being applied (`keel-net` takes 1.5 to 2.6 s to cut both directions), throughput fell
+to 0 to 17 operations for about a second in 5 of the 6 partitions that cut off node 1 as a follower,
+and in none of the 5 that cut off node 2 (at 51 and 71 s above). The protocol's window starts after
+the command returns, so this second is not in the ratios. Its cause was not investigated. One
+difference between the two followers is that node 1's disk was several times faster than node 2's.
+
+Kills (H1) behaved as in the first run: throughput dipped for one to three seconds after a kill and
+recovered while the node was still down.
+
+### E1, one repetition
+
+Re-test numbers with the first run's median and range over three repetitions. Node 1 led every run.
+
+| mode | workers | re-test ops/s | first run ops/s | change | re-test p50 ms | first run p50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| put | 1 | 282 | 191 (179–192) | +48% | 3.35 | 5.05 |
+| put | 16 | 393 | 413 (402–413) | −5% | 38.87 | 38.12 |
+| put | 64 | 420 | 394 (383–417) | +7% | 153.06 | 152.62 |
+| get-linear-leader | 1 | 1,269 | 1,062 (1,051–1,067) | +19% | 0.76 | 0.90 |
+| get-linear-leader | 16 | 5,643 | 3,482 (3,232–3,490) | +62% | 2.64 | 4.52 |
+| get-linear-leader | 64 | 6,848 | 3,339 (3,324–3,407) | +105% | 8.55 | 18.93 |
+| get-linear-followers | 1 | 658 | 719 (691–725) | −8% | 1.47 | 1.32 |
+| get-linear-followers | 16 | 4,328 | 2,775 (2,718–2,835) | +56% | 3.49 | 5.67 |
+| get-linear-followers | 64 | 5,914 | 2,829 (2,752–2,833) | +109% | 10.28 | 22.45 |
+| get-stale-all | 1 | 4,901 | 3,276 (2,953–3,345) | +50% | 0.19 | 0.29 |
+| get-stale-all | 16 | 14,787 | 15,524 (14,937–15,700) | −5% | 0.88 | 0.89 |
+| get-stale-all | 64 | 17,572 | 17,958 (16,370–18,149) | −2% | 2.98 | 2.99 |
+
+**Linearizable reads: the prediction held.** At 64 workers they doubled, from the leader and from
+followers. Saturated stale reads and saturated writes, which do not depend on the old sender pool,
+moved by 7% or less on the same machines. So the doubling comes from the change, not from the
+machines, and the explanation in [E1](#e1-throughput-and-latency) was right: the shared pool of four
+sender threads set the read ceiling. Follower reads are still below leader reads, for the reason
+given there: every linearizable read still costs the leader a heartbeat round.
+
+**Writes: the prediction missed at one worker.** Saturated writes stayed near 400/s, as predicted,
+since each write still costs its own `fsync`. One worker wrote 48% faster, outside the 15% the
+protocol allowed. The change does not touch the write path, and single-worker numbers moved
+elsewhere too: stale reads from one worker, which never send a Raft message, were 50% faster. The
+likeliest cause is the machines, above all the leader's disk: one write's 3.35 ms p50 is 1.7 ms
+below the first run's, close to the 1.1 to 1.7 ms that d1's faster `fsync` saves on the leader.
+That is an explanation, not a measurement; the nodes were not profiled. Single-worker numbers from
+this re-test should not be compared with the first run's.
 
 ## What this did not check
 
@@ -326,7 +469,11 @@ The protocol's list stands, and the deviations narrow it further:
 - Five nodes ran as five processes on three machines.
 - No CPU or `fsync` profile of the nodes, so the explanations of the write and read ceilings rest on
   the code and the shape of the numbers, not on a measured breakdown. The partition stall's cause was
-  later confirmed by a local test, and its fix has not been re-measured on the cluster.
+  later confirmed by a local test, and its fix re-tested on the cluster.
+- The re-test ran each history once (H2 three times) and each E1 point once, on three machines that
+  were not identical to the first run's, so its single-worker E1 numbers do not compare with the
+  first run's. The one-second drop while some follower partitions were being applied was not
+  investigated.
 
 ## Checking a history again
 

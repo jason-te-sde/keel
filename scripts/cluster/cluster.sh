@@ -188,12 +188,14 @@ SCHEDULE
 
 # One checked E4 history: history OUT_DIR SCHEDULE [bench args...]
 history() {
-  dir=$1 schedule=$2
+  # sh has no local variables, so these names must not be ones a caller uses: e4 and e5 keep their
+  # results directory in $dir, and a history that assigned $dir sent every later run to the wrong path.
+  history_out=$1 history_schedule=$2
   shift 2
   reset
   bench --mix=get:5,put:4,cas:1 --workers=12 --keys=32 --value-bytes=16 --duration=120 \
-    --schedule="$schedule" --protect=3 --check --out="$dir" "$@" > /dev/null \
-    || echo "$(basename "$dir") exited $?" >&2
+    --schedule="$history_schedule" --protect=3 --check --out="$history_out" "$@" > /dev/null \
+    || echo "$(basename "$history_out") exited $?" >&2
 }
 
 kills_schedule() {

@@ -1,0 +1,13 @@
+started_ns	finished_ns	type	node	leader	detail
+907023062239	907043656587	LEADER	2	true	term=1
+918078283245	919598936721	PARTITION	2	true	exit=0
+919750644835	919751081363	LEADER	3	true	term=2
+926052917322	927303123611	HEAL	2	false	exit=0
+938054050364	939783971709	PARTITION	2	false	leader 3 is protected, chose follower; exit=0
+946052843734	947272212447	HEAL	2	false	exit=0
+958052905107	960539431684	PARTITION	1	false	leader 3 is protected, chose follower; exit=0
+966052777513	967307029839	HEAL	1	false	exit=0
+978052819935	980493709347	PARTITION	2	false	leader 3 is protected, chose follower; exit=0
+986052782585	987278632295	HEAL	2	false	exit=0
+998052784971	999717129179	PARTITION	1	false	leader 3 is protected, chose follower; exit=0
+1006052773561	1007255344396	HEAL	1	false	exit=0
