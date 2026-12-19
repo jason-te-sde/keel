@@ -12,6 +12,7 @@ COPY keel-storage/pom.xml keel-storage/
 COPY keel-kv/pom.xml keel-kv/
 COPY keel-testkit/pom.xml keel-testkit/
 COPY keel-node/pom.xml keel-node/
+COPY keel-bench/pom.xml keel-bench/
 RUN mvn -B -ntp -q dependency:go-offline -DskipTests || true
 
 COPY . .
