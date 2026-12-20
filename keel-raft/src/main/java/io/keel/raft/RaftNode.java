@@ -912,8 +912,8 @@ public final class RaftNode {
         }
 
         if (p.state == Progress.State.SNAPSHOT) {
-            // Nothing is sent to a follower while its snapshot is in flight, so this rejects an append
-            // sent before the snapshot started, and the snapshot already accounts for it. Acting on it
+            // No appends are sent to a follower while its snapshot is in flight, so this rejects one sent
+            // before the snapshot started, and the snapshot already accounts for it. Acting on it
             // cancelled the snapshot in flight and started another, so every append still in the
             // pipeline became one more snapshot. Only the snapshot's own reply ends this state.
             return;

@@ -247,7 +247,7 @@ class SnapshotStoreTest {
     void leftoverScratchFilesAreCleared() throws IOException {
         // Nothing is mid-transfer while the store is being opened, so anything half-written is debris
         // from a process that died, and nothing else would ever remove it.
-        Files.createDirectories(dir);
+        new SnapshotStore(dir).write(boundary(4, 1), PAYLOAD);
         for (String name :
                 List.of(
                         "00000000000000000005-00000000000000000001.snap.tmp",
@@ -256,9 +256,11 @@ class SnapshotStoreTest {
             Files.write(dir.resolve(name), new byte[10]);
         }
 
-        new SnapshotStore(dir);
+        SnapshotStore reopened = new SnapshotStore(dir);
 
         assertTrue(noTemporaryFilesIn(dir));
+        assertArrayEquals(
+                PAYLOAD, reopened.read(reopened.latest().orElseThrow()), "a promoted snapshot is not debris");
     }
 
     private static void feed(SnapshotStore.Incoming incoming, byte[] payload, int chunk)
