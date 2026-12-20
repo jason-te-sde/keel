@@ -21,7 +21,8 @@ final class Progress {
         /**
          * A snapshot is being sent. The follower needs entries this leader no longer has, so nothing
          * is sent to it until the snapshot lands: further appends would only be rejected, and the
-         * rejections would rewind progress that the snapshot is about to fix.
+         * rejections would rewind progress that the snapshot is about to fix. Rejections of appends
+         * sent earlier are ignored for the same reason; only the snapshot's own reply ends this state.
          */
         SNAPSHOT
     }

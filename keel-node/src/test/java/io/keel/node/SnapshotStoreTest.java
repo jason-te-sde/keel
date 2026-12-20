@@ -12,8 +12,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +32,9 @@ import org.junit.jupiter.api.io.TempDir;
  * would be indistinguishable from a good one, and the log gets compacted on the strength of it.
  */
 class SnapshotStoreTest {
+
+    /** Larger than one transfer chunk, so assembling chunks in the wrong order cannot pass. */
+    private static final byte[] PAYLOAD = random(300_000);
 
     @TempDir Path dir;
 
@@ -161,6 +170,95 @@ class SnapshotStoreTest {
         IllegalStateException e =
                 assertThrows(IllegalStateException.class, () -> store.read(store.latest().orElseThrow()));
         assertTrue(e.getMessage().contains("checksum"), e.getMessage());
+    }
+
+    @Test
+    @DisplayName("a second transfer of the same snapshot does not damage the first")
+    void overlappingTransfersOfOneSnapshot() throws IOException {
+        // A leader that retries before its first transfer has finished sends the same snapshot again.
+        // Here the first copy has arrived in full and the second has only just started when the first
+        // is promoted. Each one has to be stored from its own bytes, not from a file both are writing.
+        SnapshotMetadata full =
+                new SnapshotStore(dir.resolve("source")).write(boundary(8192, 1), PAYLOAD);
+        SnapshotStore store = new SnapshotStore(dir.resolve("target"));
+        int chunk = 64 * 1024;
+
+        try (SnapshotStore.Incoming first = store.receive(full)) {
+            feed(first, PAYLOAD, chunk);
+            try (SnapshotStore.Incoming second = store.receive(full)) {
+                second.write(PAYLOAD, chunk);
+
+                first.finish();
+                assertArrayEquals(
+                        PAYLOAD,
+                        store.read(store.latest().orElseThrow()),
+                        "the first copy must be stored intact");
+
+                byte[] rest = java.util.Arrays.copyOfRange(PAYLOAD, chunk, PAYLOAD.length);
+                feed(second, rest, chunk);
+                second.finish();
+                assertArrayEquals(
+                        PAYLOAD,
+                        store.read(store.latest().orElseThrow()),
+                        "and so must the second");
+            }
+        }
+        assertTrue(noTemporaryFilesIn(dir.resolve("target")), "neither leaves a scratch file behind");
+    }
+
+    @Test
+    @DisplayName("transfers of the same snapshot that finish at the same moment all store it")
+    void simultaneousTransfersOfOneSnapshot() throws Exception {
+        // The shape of the failure on a slow follower: a leader that resends while earlier transfers are
+        // still landing, and several of them promoting the same snapshot within a millisecond or two.
+        SnapshotMetadata full =
+                new SnapshotStore(dir.resolve("source")).write(boundary(8192, 1), PAYLOAD);
+        SnapshotStore store = new SnapshotStore(dir.resolve("target"));
+        int transfers = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(transfers);
+        try {
+            for (int round = 0; round < 25; round++) {
+                CyclicBarrier arrived = new CyclicBarrier(transfers);
+                List<Future<SnapshotMetadata>> outcomes = new ArrayList<>();
+                for (int t = 0; t < transfers; t++) {
+                    outcomes.add(
+                            pool.submit(
+                                    () -> {
+                                        try (SnapshotStore.Incoming incoming = store.receive(full)) {
+                                            feed(incoming, PAYLOAD, 64 * 1024);
+                                            arrived.await(30, TimeUnit.SECONDS);
+                                            return incoming.finish();
+                                        }
+                                    }));
+                }
+                for (Future<SnapshotMetadata> outcome : outcomes) {
+                    assertEquals(PAYLOAD.length, outcome.get(60, TimeUnit.SECONDS).getSizeBytes());
+                }
+                assertArrayEquals(PAYLOAD, store.read(store.latest().orElseThrow()));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue(noTemporaryFilesIn(dir.resolve("target")));
+    }
+
+    @Test
+    @DisplayName("scratch files left by a crash are cleared when the store opens")
+    void leftoverScratchFilesAreCleared() throws IOException {
+        // Nothing is mid-transfer while the store is being opened, so anything half-written is debris
+        // from a process that died, and nothing else would ever remove it.
+        Files.createDirectories(dir);
+        for (String name :
+                List.of(
+                        "00000000000000000005-00000000000000000001.snap.tmp",
+                        "00000000000000000005-00000000000000000001.snap.body",
+                        "00000000000000000009-00000000000000000002.snap.42.body")) {
+            Files.write(dir.resolve(name), new byte[10]);
+        }
+
+        new SnapshotStore(dir);
+
+        assertTrue(noTemporaryFilesIn(dir));
     }
 
     private static void feed(SnapshotStore.Incoming incoming, byte[] payload, int chunk)

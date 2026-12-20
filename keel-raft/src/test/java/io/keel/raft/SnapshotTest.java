@@ -83,6 +83,44 @@ class SnapshotTest {
     }
 
     @Test
+    @DisplayName("rejections of appends sent before a snapshot do not start it again")
+    void staleRejectionsDoNotRestartTheSnapshot() {
+        RaftConfig cfg = RaftConfig.builder(1).voters(1, 2, 3).preVote(false).build();
+        TestDriver d = new TestDriver(cfg, 5);
+        d.electSelf();
+        long start = d.raft.lastIndex();
+        d.raft.step(new RaftMessage.AppendReply(2, 1, 1, true, start, 0, 0));
+        d.raft.step(new RaftMessage.AppendReply(3, 1, 1, true, start, 0, 0));
+        d.pump();
+
+        // Node 3 is replicating, so the leader pipelines an append per batch without waiting.
+        int pipelined = 5;
+        for (int i = 0; i < pipelined; i++) {
+            d.raft.propose(bytes("v" + i));
+            d.pump();
+        }
+        long last = d.raft.lastIndex();
+        d.raft.step(new RaftMessage.AppendReply(2, 1, 1, true, last, 0, 0));
+        d.pump();
+        assertEquals(last, d.raft.commitIndex());
+        d.store.compact(SnapshotMetadata.newBuilder().setLastIndex(last).setLastTerm(1).build());
+
+        // The first of those appends was lost, so node 3 rejects every one of them. The first rejection
+        // finds the entries compacted away and starts a snapshot. The rest answer appends sent before
+        // the snapshot began: each restarting it was how one slow follower was sent 123,535 snapshots.
+        List<RaftMessage> sent = new java.util.ArrayList<>();
+        for (int i = 0; i < pipelined; i++) {
+            d.raft.step(new RaftMessage.AppendReply(3, 1, 1, false, 0, start + 1, 0));
+            sent.addAll(d.pump());
+        }
+
+        List<RaftMessage.InstallSnapshot> snapshots =
+                TestDriver.only(sent, RaftMessage.InstallSnapshot.class);
+        assertEquals(1, snapshots.size(), "one snapshot in flight at a time, got " + snapshots);
+        assertEquals(3, snapshots.get(0).to());
+    }
+
+    @Test
     @DisplayName("a follower accepting a snapshot reports it for installation before acknowledging")
     void followerRestoresFromSnapshot() {
         RaftConfig cfg = RaftConfig.builder(2).voters(1, 2, 3).build();

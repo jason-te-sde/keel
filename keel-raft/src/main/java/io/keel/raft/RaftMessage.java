@@ -153,6 +153,9 @@ public sealed interface RaftMessage {
      * arbitrarily large and the core has no I/O: it decides <em>when</em> a snapshot is needed and
      * <em>which boundary</em> it establishes, and nothing more. A driver must have the payload durable
      * before it steps this message into the receiving core.
+     *
+     * <p>The sending core keeps the follower paused until an {@link InstallSnapshotReply} comes back,
+     * so a driver whose transfer fails steps in a failed reply rather than dropping the outcome.
      */
     record InstallSnapshot(long from, long to, long term, SnapshotMetadata meta)
             implements RaftMessage {
