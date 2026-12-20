@@ -1,0 +1,50 @@
+2026-12-20T02:14:53Z setup at 6849269da6cfcb6c92233fa01fc21b2e3bb488ca
+2026-12-20T02:15:08Z deploy
+deployed 6849269da6cfcb6c92233fa01fc21b2e3bb488ca as layout a: 1=10.120.0.2:9001,2=10.120.0.3:9001,3=10.120.0.4:9001
+2026-12-20T02:16:02Z build
+Preparing worktree (detached HEAD a9b9995)
+HEAD is now at a9b9995 test: measure a real multi-machine cluster (#84)
+Preparing worktree (detached HEAD 19ebd15)
+HEAD is now at 19ebd15 fix(node): one partitioned peer no longer stalls the cluster (#86)
+b0 a9b99951d6c567b74531e5d0bb415bed238f7a43 keel.jar 6f8975c491f659a7d89979f9273ad5007dacdb522055392e21abac222fa87a89
+b1 19ebd1554feb71416457a4c3af8edcf101d4003a keel.jar 1df09e4678228f6113238877979d616eb02cd623d90d282cd68d72d8df28a71b
+client 19ebd1554feb71416457a4c3af8edcf101d4003a keel-bench.jar c8cdc16d5dd28cfd5e34233e8f116cd8019c45e0bde923897b38b1cc30dd24f8
+2026-12-20T02:18:00Z run
+2026-12-20T02:18:00Z block 1: b0, repetition 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+2026-12-20T02:23:35Z block done
+2026-12-20T02:23:35Z block 2: b1, repetition 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 2
+2026-12-20T02:29:01Z block done
+2026-12-20T02:29:01Z block 3: b1, repetition 2
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 2
+fresh cluster, leader 1
+2026-12-20T02:34:47Z block done
+2026-12-20T02:34:47Z block 4: b0, repetition 2
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+2026-12-20T02:40:48Z block done
+2026-12-20T02:40:48Z block 5: b0, repetition 3
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+2026-12-20T02:46:31Z block done
+2026-12-20T02:46:31Z block 6: b1, repetition 3
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+fresh cluster, leader 1
+2026-12-20T02:51:39Z block done
+2026-12-20T02:51:40Z all blocks done
+2026-12-20T02:52:20Z chain done
