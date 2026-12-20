@@ -1,5 +1,10 @@
 # Protocol: the sending fix as an A/B on one set of machines (December 2026)
 
+**Status: run on 20 December 2026.** Results are in
+[`2026-12-cluster.md`](2026-12-cluster.md#same-hardware-ab-of-the-sending-fix). Every block ran in
+the registered order and nothing was re-run; the leader-change and stall counts there were added
+after the run. Everything below is as committed before the run.
+
 Written and committed before any machine for it was created, like
 [the first protocol](2026-12-cluster-protocol.md) and [the re-test's](2026-12-cluster-retest-protocol.md),
 so the numbers cannot choose the method. Results go in [`2026-12-cluster.md`](2026-12-cluster.md), in a

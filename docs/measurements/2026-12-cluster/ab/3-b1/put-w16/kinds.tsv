@@ -1,0 +1,4 @@
+kind	acknowledged	unknown	failed	per_second	p50_ns	p95_ns	p99_ns	max_ns
+GET	0	0	0	0.000	0	0	0	0
+PUT	36721	0	0	1224.033	10120106	16027337	44071126	1080512114
+CAS	0	0	0	0.000	0	0	0	0

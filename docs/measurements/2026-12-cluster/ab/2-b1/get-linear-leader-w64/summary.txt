@@ -1,0 +1,22 @@
+keel-bench run
+args: --cluster=1=10.120.0.2:9001,2=10.120.0.3:9001,3=10.120.0.4:9001 --kill-cmd=ssh -o BatchMode=yes root@{host} systemctl kill -s KILL keel@{id} --start-cmd=ssh -o BatchMode=yes root@{host} systemctl start keel@{id} --partition-cmd=ssh -o BatchMode=yes root@{host} keel-net cut {peers} && for p in {peers}; do ssh -o BatchMode=yes root@$p keel-net shun {host}; done --heal-cmd=for h in {host} {peers}; do ssh -o BatchMode=yes root@$h keel-net heal; done --mix=get:1 --read=linear --read-from=leader --workers=64 --seed=1 --warmup=5 --duration=30 --keys=10000 --out=/root/keel/results/ab/2-b1/get-linear-leader-w64
+window: 30.000 s
+
+kind  acknowledged  unknown  failed       ops/s   p50 ms   p95 ms   p99 ms   max ms
+GET         197954        0       0      6598.5     8.15    18.43    40.10   314.61
+PUT              0        0       0         0.0     0.00     0.00     0.00     0.00
+CAS              0        0       0         0.0     0.00     0.00     0.00     0.00
+
+reads by node
+node  acknowledged       ops/s   p50 ms   p95 ms   p99 ms   max ms
+1           197954      6598.5     8.15    18.43    40.10   314.61
+
+acknowledged per second from the start of the run
+1662 3560 4216 4995 5537 5870 5913 6405 6390 6118
+6708 6287 6434 5739 5600 6369 6604 6554 5877 5793
+6321 7411 7660 6848 6811 6915 7826 7779 7261 7571
+6747 6845 6896 5805 6597 
+
+events, seconds from the start of the run
+       at type      node leader  took ms  detail
+   -0.635 LEADER       1   true     56.4  term=2

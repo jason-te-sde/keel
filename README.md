@@ -290,7 +290,10 @@ to it. Re-run on the same kind of cluster with the same partition schedule, a cu
 leaves throughput at **0.90 to 1.12** of its normal level, against 0.00 to 0.01 before, and every
 history stayed linearizable. The same change **doubled linearizable reads at 64 clients**, to 6,848/s
 from the leader and 5,914/s from followers
-([re-test](docs/measurements/2026-12-cluster.md#re-test-after-the-fix)).
+([re-test](docs/measurements/2026-12-cluster.md#re-test-after-the-fix)), and an A/B of the builds
+before and after it, interleaved on one set of machines, put the gain at 1.67x from the leader and
+2.21x from followers, every repetition of the fix above every one without it
+([A/B](docs/measurements/2026-12-cluster.md#same-hardware-ab-of-the-sending-fix)).
 
 Two ceilings it measured remain: writes cost about one `fsync` each, because nothing batches
 proposals yet, and every linearizable read costs the leader a heartbeat round, so follower reads do

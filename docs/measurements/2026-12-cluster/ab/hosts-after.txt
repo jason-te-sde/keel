@@ -1,0 +1,25 @@
+# 2026-12-20T02:51:40Z: hostname; CPU model; kernel; dd if=/dev/zero of=/var/lib/keel/ddtest bs=4k count=200 oflag=dsync; ping -c 5 -q to d1, d2, d3 (private)
+
+keel-ab1
+model name	: Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz
+6.8.0-155-generic
+819200 bytes (819 kB, 800 KiB) copied, 0.0626384 s, 13.1 MB/s
+rtt min/avg/max/mdev = 0.018/0.033/0.039/0.007 ms
+rtt min/avg/max/mdev = 0.491/0.735/1.454/0.362 ms
+rtt min/avg/max/mdev = 0.242/0.507/1.515/0.503 ms
+
+keel-ab2
+model name	: Intel(R) Xeon(R) Platinum 8168 CPU @ 2.70GHz
+6.8.0-155-generic
+819200 bytes (819 kB, 800 KiB) copied, 2.17201 s, 377 kB/s
+rtt min/avg/max/mdev = 0.396/0.467/0.526/0.051 ms
+rtt min/avg/max/mdev = 0.019/0.041/0.058/0.012 ms
+rtt min/avg/max/mdev = 0.526/4.389/19.630/7.620 ms
+
+keel-ab3
+model name	: Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz
+6.8.0-155-generic
+819200 bytes (819 kB, 800 KiB) copied, 0.0545536 s, 15.0 MB/s
+rtt min/avg/max/mdev = 0.233/0.373/0.863/0.245 ms
+rtt min/avg/max/mdev = 0.450/0.544/0.615/0.066 ms
+rtt min/avg/max/mdev = 0.014/0.031/0.038/0.008 ms
