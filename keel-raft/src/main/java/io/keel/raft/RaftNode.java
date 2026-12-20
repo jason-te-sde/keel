@@ -911,6 +911,14 @@ public final class RaftNode {
             return;
         }
 
+        if (p.state == Progress.State.SNAPSHOT) {
+            // No appends are sent to a follower while its snapshot is in flight, so this rejects one sent
+            // before the snapshot started, and the snapshot already accounts for it. Acting on it
+            // cancelled the snapshot in flight and started another, so every append still in the
+            // pipeline became one more snapshot. Only the snapshot's own reply ends this state.
+            return;
+        }
+
         // Rejected. The follower told us where it diverges; retry from there.
         //
         // The paper's "decrement nextIndex and retry" is correct but takes one round trip per index.

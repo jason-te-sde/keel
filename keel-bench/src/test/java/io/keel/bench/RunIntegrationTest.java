@@ -69,7 +69,11 @@ class RunIntegrationTest {
                                 .schedule(Schedule.parse(List.of("1 kill leader", "3 start last")))
                                 .build());
 
-        assertTrue(result.ops().size() > 200, "the run should have been busy: " + result.ops().size() + " ops");
+        // Only rules out a run that recorded next to nothing, which would make the verdict below vacuous.
+        // How many operations fit in five seconds is the runner's business: a shared CI machine running
+        // test classes in parallel recorded 151 here once. What makes the history worth checking is
+        // asserted after this: a compare-and-swap applied and a write acknowledged after the failover.
+        assertTrue(result.ops().size() > 50, "the run should have been busy: " + result.ops().size() + " ops");
         assertTrue(
                 result.ops().stream().anyMatch(op -> op.kind() == Kind.CAS && "applied".equals(op.result())),
                 "some compare-and-swaps should have applied, or the mix exercised nothing");

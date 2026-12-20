@@ -577,6 +577,12 @@ gzip -dc docs/measurements/2026-12-cluster/ab/journals/keel-2.log.gz | grep 'rej
     | sed -E 's/.*rejecting a snapshot: //; s/[0-9]{20}-[0-9]{20}/<index>/' | sort | uniq -c
 ```
 
+Diagnosed and fixed afterwards in #91. Concurrent transfers of one snapshot did share the receiver's
+scratch files. The leader also treated rejections of appends sent before a snapshot as reasons to
+start it again, so a follower that fell behind with a full pipeline was sent one snapshot per append
+in flight. That fits the second at 02:24:47: 14,795 sends, all of the snapshot at index 49152, and no
+refused snapshot logged.
+
 ## What this did not check
 
 The protocol's list stands, and the deviations narrow it further:

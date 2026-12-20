@@ -83,6 +83,80 @@ class SnapshotTest {
     }
 
     @Test
+    @DisplayName("rejections of appends sent before a snapshot do not start it again")
+    void staleRejectionsDoNotRestartTheSnapshot() {
+        RaftConfig cfg = RaftConfig.builder(1).voters(1, 2, 3).preVote(false).build();
+        TestDriver d = new TestDriver(cfg, 5);
+        d.electSelf();
+        long start = d.raft.lastIndex();
+        d.raft.step(new RaftMessage.AppendReply(2, 1, 1, true, start, 0, 0));
+        d.raft.step(new RaftMessage.AppendReply(3, 1, 1, true, start, 0, 0));
+        d.pump();
+
+        // Node 3 is replicating, so the leader pipelines an append per batch without waiting.
+        int pipelined = 5;
+        for (int i = 0; i < pipelined; i++) {
+            d.raft.propose(bytes("v" + i));
+            d.pump();
+        }
+        long last = d.raft.lastIndex();
+        d.raft.step(new RaftMessage.AppendReply(2, 1, 1, true, last, 0, 0));
+        d.pump();
+        assertEquals(last, d.raft.commitIndex());
+        d.store.compact(SnapshotMetadata.newBuilder().setLastIndex(last).setLastTerm(1).build());
+
+        // The first of those appends was lost, so node 3 rejects every one of them. The first rejection
+        // finds the entries compacted away and starts a snapshot. The rest answer appends sent before
+        // the snapshot began: each restarting it was how one slow follower was sent 123,535 snapshots.
+        List<RaftMessage> sent = new java.util.ArrayList<>();
+        for (int i = 0; i < pipelined; i++) {
+            d.raft.step(new RaftMessage.AppendReply(3, 1, 1, false, 0, start + 1, 0));
+            sent.addAll(d.pump());
+        }
+
+        List<RaftMessage.InstallSnapshot> snapshots =
+                TestDriver.only(sent, RaftMessage.InstallSnapshot.class);
+        assertEquals(1, snapshots.size(), "one snapshot in flight at a time, got " + snapshots);
+        assertEquals(3, snapshots.get(0).to());
+    }
+
+    @Test
+    @DisplayName("a snapshot's own reply still ends it: a failure is retried once, a success resumes appends")
+    void snapshotReplyEndsTheSnapshot() {
+        // With stale rejections ignored, the reply is the only way out of the snapshot state, so a
+        // follower must not be left paused once the driver reports how the transfer went.
+        RaftConfig cfg = RaftConfig.builder(1).voters(1, 2, 3).preVote(false).build();
+        TestDriver d = new TestDriver(cfg, 6);
+        d.electSelf();
+        d.raft.propose(bytes("a"));
+        d.pump();
+        long last = d.raft.lastIndex();
+        d.raft.step(new RaftMessage.AppendReply(2, 1, 1, true, last, 0, 0));
+        d.pump();
+        d.store.compact(SnapshotMetadata.newBuilder().setLastIndex(last).setLastTerm(1).build());
+        d.raft.step(new RaftMessage.AppendReply(3, 1, 1, false, 0, 1, 0));
+        d.pump();
+
+        // The transfer failed. The next sign of life from node 3 starts exactly one new attempt.
+        d.raft.step(new RaftMessage.InstallSnapshotReply(3, 1, 1, false, 0));
+        d.raft.step(new RaftMessage.HeartbeatReply(3, 1, 1, 0));
+        List<RaftMessage> retried = d.pump();
+        assertEquals(
+                1,
+                TestDriver.only(retried, RaftMessage.InstallSnapshot.class).size(),
+                "a failed transfer is retried, once: " + retried);
+
+        // This one lands, and the next write reaches node 3 as an ordinary append.
+        d.raft.step(new RaftMessage.InstallSnapshotReply(3, 1, 1, true, last));
+        d.pump();
+        d.raft.propose(bytes("b"));
+        List<RaftMessage> resumed = d.pump();
+        assertTrue(
+                TestDriver.only(resumed, RaftMessage.Append.class).stream().anyMatch(a -> a.to() == 3),
+                "appends to node 3 should resume once its snapshot has landed: " + resumed);
+    }
+
+    @Test
     @DisplayName("a follower accepting a snapshot reports it for installation before acknowledging")
     void followerRestoresFromSnapshot() {
         RaftConfig cfg = RaftConfig.builder(2).voters(1, 2, 3).build();

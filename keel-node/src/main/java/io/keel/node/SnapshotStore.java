@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32C;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,12 +34,17 @@ final class SnapshotStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(SnapshotStore.class);
     private static final String SUFFIX = ".snap";
+    private static final String BODY = ".body";
+    private static final String TEMP = ".tmp";
     private static final int KEEP = 3;
 
     /** A snapshot on disk: its boundary and where the bytes are. */
     record Stored(SnapshotMetadata meta, Path file) {}
 
     private final Path directory;
+
+    /** Makes every scratch file name unique, so no two transfers ever write to the same file. */
+    private final AtomicLong scratchSequence = new AtomicLong();
 
     SnapshotStore(Path directory) {
         this.directory = directory;
@@ -47,6 +53,7 @@ final class SnapshotStore {
         } catch (IOException e) {
             throw new UncheckedIOException("failed to create " + directory, e);
         }
+        clearScratchFiles();
     }
 
     /**
@@ -58,12 +65,10 @@ final class SnapshotStore {
     SnapshotMetadata write(SnapshotMetadata meta, byte[] payload) {
         SnapshotMetadata complete =
                 meta.toBuilder().setSizeBytes(payload.length).setChecksum(checksum(payload)).build();
-        Path temp = directory.resolve(fileName(complete) + ".tmp");
+        Path temp = scratchFile(complete, TEMP);
         Path target = directory.resolve(fileName(complete));
 
-        try (OutputStream out =
-                Files.newOutputStream(
-                        temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+        try (OutputStream out = Files.newOutputStream(temp, StandardOpenOption.CREATE_NEW)) {
             complete.writeDelimitedTo(out);
             out.write(payload);
         } catch (IOException e) {
@@ -174,11 +179,12 @@ final class SnapshotStore {
 
         private Incoming(SnapshotMetadata promised) {
             this.promised = promised;
-            this.scratch = directory.resolve(fileName(promised) + ".body");
+            // A file of this transfer's own. A leader that retries before its first attempt has landed
+            // sends the same snapshot again, and transfers named after the snapshot alone truncated,
+            // renamed and deleted each other's files: one could promote bytes another had just cut short.
+            this.scratch = scratchFile(promised, BODY);
             try {
-                this.body =
-                        Files.newOutputStream(
-                                scratch, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                this.body = Files.newOutputStream(scratch, StandardOpenOption.CREATE_NEW);
             } catch (IOException e) {
                 throw new UncheckedIOException("failed to open " + scratch, e);
             }
@@ -201,7 +207,7 @@ final class SnapshotStore {
          *     transfer is rejected rather than installed
          */
         SnapshotMetadata finish() {
-            Path temp = directory.resolve(fileName(promised) + ".tmp");
+            Path temp = null;
             try {
                 body.close();
                 if (promised.getSizeBytes() != 0 && size != promised.getSizeBytes()) {
@@ -216,11 +222,8 @@ final class SnapshotStore {
                 }
                 SnapshotMetadata complete =
                         promised.toBuilder().setSizeBytes(size).setChecksum(crc.getValue()).build();
-                try (OutputStream out =
-                                Files.newOutputStream(
-                                        temp,
-                                        StandardOpenOption.CREATE,
-                                        StandardOpenOption.TRUNCATE_EXISTING);
+                temp = scratchFile(complete, TEMP);
+                try (OutputStream out = Files.newOutputStream(temp, StandardOpenOption.CREATE_NEW);
                         InputStream in = Files.newInputStream(scratch)) {
                     complete.writeDelimitedTo(out);
                     in.transferTo(out);
@@ -232,7 +235,7 @@ final class SnapshotStore {
                 throw new UncheckedIOException("failed to store a received snapshot", e);
             } finally {
                 deleteQuietly(scratch);
-                if (!finished) {
+                if (!finished && temp != null) {
                     deleteQuietly(temp);
                 }
             }
@@ -258,8 +261,32 @@ final class SnapshotStore {
         try {
             Files.deleteIfExists(path);
         } catch (IOException e) {
-            // A leftover temporary file costs disk and nothing else; the next transfer truncates it.
+            // A leftover scratch file costs disk and nothing else; the store clears it on its next start.
             LOG.debug("could not delete {}: {}", path, e.getMessage());
+        }
+    }
+
+    /** A new, unique scratch file name for {@code meta}; nothing else will ever open it. */
+    private Path scratchFile(SnapshotMetadata meta, String suffix) {
+        return directory.resolve(fileName(meta) + "." + scratchSequence.incrementAndGet() + suffix);
+    }
+
+    /**
+     * Deletes scratch files a previous process left behind.
+     *
+     * <p>Nothing can be mid-transfer while the store is opening, so anything half-written here was left
+     * by a process that died. Every transfer picks a fresh name, so nothing later would reuse it either.
+     */
+    private void clearScratchFiles() {
+        try (var files = Files.list(directory)) {
+            for (Path path : files.toList()) {
+                String name = path.getFileName().toString();
+                if (name.endsWith(BODY) || name.endsWith(TEMP)) {
+                    deleteQuietly(path);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("failed to list " + directory, e);
         }
     }
 
