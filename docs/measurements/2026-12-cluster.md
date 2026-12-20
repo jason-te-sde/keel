@@ -487,7 +487,8 @@ scripts/cluster/ab_tables.py docs/measurements/2026-12-cluster/ab
 | Stale reads at 64 workers within 15% (control) | **met**: 0.94, ranges overlap |
 
 The missed write control qualifies the read gain, as the protocol requires, and the reason is below:
-on these machines B0 stalled and lost its leader under load, and B1 never did.
+on these machines B0 lost its leader and stalled for long stretches under load; B1 never lost its
+leader and stalled for at most 3 seconds in a run.
 
 **Machines.** Three new `c-4` in `sfo2`, set up as layout A
 ([readings before](2026-12-cluster/ab/hosts-before.txt) and [after](2026-12-cluster/ab/hosts-after.txt)).
