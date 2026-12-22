@@ -4,6 +4,32 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 and until 1.0 the wire format and the on-disk format may both change between minor
 versions.
 
+## Unreleased
+
+### Fixed
+
+- One partitioned follower no longer stalls the cluster. Raft messages were blocking calls on four
+  sender threads shared by every peer, so a silent peer held all of them and the whole cluster
+  stopped committing until the partition healed. They are now asynchronous calls with a deadline,
+  and `PartitionIntegrationTest` runs three nodes through pausable links to hold it (#86)
+- Concurrent transfers of one snapshot no longer share the receiver's scratch files, which could
+  promote a snapshot whose payload did not match its header. The leader no longer restarts a
+  snapshot for every rejected append that was in flight before it began (#91)
+- The container image's dependency-cache layer copies `keel-bench`'s pom, so it caches again (#89)
+
+### Measured
+
+- `keel-bench`, a closed-loop load generator and history recorder, and the first runs on a real
+  three-machine cluster: throughput, latency, failover, and 740,893 client operations checked
+  linearizable under kills and partitions (#84). Re-tested after #86 (#88), and #86 measured as an
+  A/B on one set of machines (#90). Results in `docs/measurements/2026-12-cluster.md`
+
+### Build and CI
+
+- Publishing to Maven Central runs from CI; the account and signing key are supplied as described
+  in `SETUP-PUBLISHING.md` (#67)
+- Dependency updates are grouped and checked monthly (#79)
+
 ## v0.3.1
 
 A patch release, and the only one so far that anyone running v0.1.0 through v0.3.0 needs to take
