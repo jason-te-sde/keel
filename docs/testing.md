@@ -11,7 +11,9 @@ New code lands in the cheapest layer that can catch its bugs.
 | Simulation | `keel-testkit` | seeded fault injection, invariants after every step |
 | Integration | `keel-node` | three nodes, real sockets, real files |
 
-215 tests, 83.9% line and 78.0% branch coverage on hand-written code. Coverage is a
+302 tests on `main` at `d667d84` (CI run 50594294848), one of them a benchmark that is off by
+default. Line coverage per module in that run's coverage job: `keel-raft` 81.6%, `keel-node` 82.3%,
+`keel-storage` 86.3%, `keel-kv` 87.9%, `keel-bench` 89.2%, `keel-testkit` 94.3%. Coverage is a
 smoke alarm, not a goal: the untested remainder is mostly `toString` and unreachable
 defensive branches, and a number near 100% usually means someone wrote tests for
 `toString`.
@@ -74,6 +76,11 @@ Operations whose outcome the client never learned are tried both ways: applied, 
 applied. There is also a test that this generosity does not extend to accepting any
 response at all.
 
+A clean verdict on the correct read path proves nothing about the checker on its own. So
+`SimLinearizabilityTest` also runs the simulator with the read path deliberately broken, in
+exactly the way a naive implementation breaks it, and asserts that the checker rejects the
+resulting history.
+
 ## Outside the simulator
 
 The same checker has been run once on histories that real clients recorded against a real cluster:
@@ -113,9 +120,30 @@ mvn test -pl keel-testkit -Dkeel.sim.seeds=2000 -Dtest=SoakTest \
 The scheduled nightly workflow runs 2,000 seeds (`nightly.yml`; a manual dispatch can set another
 count). It failed on seed 1695 on 4 August 2026; while fixing that, a local sweep widened from 500
 seeds to 10,000 found the other violations in the v0.3.1 changelog. After the fixes, 10,000 seeds
-passed on the laptop (the README's 81 s) and in one dispatched run of the workflow (106.7 s on the
+passed on the laptop (81 s, [benchmarks](benchmarks.md#on-a-laptop)) and in one dispatched run of the workflow (106.7 s on the
 hosted runner); that wider sweep is not part of the nightly. Locally, 200 seeds is 240,000 invariant checks in
 about three seconds.
+
+## Bugs the tests found
+
+| Bug | What caught it |
+| --- | --- |
+| A snapshot install discarded entries the receiver had acknowledged. When the entry at the snapshot's boundary already matches, the prefix below it matches too and there is nothing to install; discarding threw away entries above the boundary that a leader had already counted toward a quorum, leaving a committed entry on a minority and letting a node without it win the next election. | The nightly soak, which runs 2,000 seeds. Seed 1695. |
+| A heartbeat committed an entry the node had never matched. The commit index was clamped to the receiver's own last index, but a heartbeat carries no evidence of what the log below it holds, so after a leader change the node applied a command the cluster never agreed on. | A local sweep widened from 500 seeds to 10,000 while fixing 1695. Seed 1537. |
+| Snapshot metadata misdescribed its own boundary. The boundary index came from the state machine, which only sees client commands, and the term from the last entry applied of any kind. Across a term change those describe different entries, so the snapshot advertised a term its boundary did not have and every receiver failed the match check, reaching the first bug's failure mode by feeding the fix bad input. | That local sweep, two fixes later. Seed 2626, traced through the leader's own view of the quorum at the moment it committed: `matches[1=41 2=0 3=41 4=40 5=42]`, where node 3 held nothing at index 41. |
+| A leader counted its own undurable entries toward a quorum, so an entry could be reported committed before it would survive the leader's own crash. | Found while chasing the one above; caught by unit tests when the fix broke single-node clusters, which have no reply to trigger a commit check. |
+| Inverted pre-vote term check. A granted pre-vote made the candidate step down, so multi-node clusters could never elect anyone. | The first election test, before the branch had a commit. |
+| A lost probe stalled a follower forever. Nothing cleared the paused flag, so a node that crashed mid-probe silently stopped receiving entries even after it came back. | Designing the crash test, before writing it. |
+| Segments were replayed in base-index order. A superseding append can create a lower-numbered segment later, so replay resurrected overwritten entries. | A differential test against the in-memory store. No hand-written test came near it. |
+| Per-JVM nondeterminism. Membership lived in a set whose iteration order the JDK randomizes per JVM, so message ordering differed between JVMs. | The two-JDK CI matrix. The in-process determinism check could not see it. |
+| A compaction marker discarded entries above its own boundary on replay, losing the log tail on every restart after a compaction. | A storage test written alongside compaction. |
+| Log Matching compared by list position. Once nodes compact at different points their logs start at different indexes, so the checker compared index 5 against index 1. | Enabling compaction in the simulator, which failed at eight seeds at once. |
+| A single-node cluster could not commit anything. `maybeCommit` only ran when a reply arrived, and a lone voter is its own majority that nobody ever replies to. It committed its election no-op and then nothing. | Writing a backup test, which was the first thing to run one node and write to it. |
+| An orphaned Javadoc comment. JDK 25 has a lint JDK 21 does not, so `-Werror` failed on exactly one job. | The two-JDK matrix, for the second time. |
+
+Bugs found on the real cluster rather than by this suite (the partition stall fixed in #86, and the
+repeated snapshot installs fixed in #91) are described in
+[`measurements/2026-12-cluster.md`](measurements/2026-12-cluster.md).
 
 ## What this suite does not cover
 

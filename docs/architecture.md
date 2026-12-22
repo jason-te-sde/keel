@@ -74,13 +74,47 @@ the core.
 
 ## Threads in a running node
 
+```mermaid
+flowchart TB
+    subgraph client["client side"]
+        CTL["keelctl"]
+        API["KeelClient<br/><i>leader hints, sessions</i>"]
+    end
+
+    subgraph node["keel-node · one process"]
+        GRPC["gRPC services"]
+        RAFTTHREAD["<b>raft thread</b><br/>owns the core, persists, sends"]
+        APPLY["<b>apply thread</b><br/>state machine, client futures"]
+    end
+
+    subgraph core["keel-raft · pure state machine"]
+        RN["RaftNode<br/><i>no threads · no clock · no I/O · no locks</i>"]
+    end
+
+    WAL["keel-storage<br/><i>segmented, checksummed, append-only</i>"]
+    SM["keel-kv<br/><i>heap or RocksDB</i>"]
+
+    CTL --> API
+    API -- "gRPC" --> GRPC
+    GRPC -- "tasks" --> RAFTTHREAD
+    RAFTTHREAD -- "step / tick" --> RN
+    RN -- "Ready batch" --> RAFTTHREAD
+    RAFTTHREAD -- "persist then send" --> WAL
+    RAFTTHREAD -- "committed entries" --> APPLY
+    APPLY --> SM
+```
+
 | Thread | Owns | Never does |
 | --- | --- | --- |
 | `keel-raft-N` | `RaftNode`, the `LogStore` | Block on the network |
 | `keel-apply-N` | applying to the state machine | Touch `RaftNode` |
-| `keel-send-N` (4) | outbound gRPC calls | Touch `RaftNode` |
+| `keel-send-N` (4) | streaming snapshots to followers | Touch `RaftNode` |
 | `keel-tick-N` | posting ticks to the raft thread | Anything else |
 | gRPC threads | decoding requests | Touch `RaftNode` directly |
+
+Raft messages go out on asynchronous gRPC calls with a deadline, so a peer that has gone
+silent costs a pending call rather than a thread (#86). Before that change every message was a
+blocking call on the four sender threads, and one partitioned follower could hold all of them.
 
 Everything that needs the core posts a task to the raft thread. Disk writes happen on
 that thread, synchronously, so a slow disk appears as latency rather than as a queue
@@ -96,6 +130,24 @@ apply loop is writing. Routing reads through the apply thread would remove the l
 the cost of latency and a queue; the lock is the trade, and the code says so.
 
 ## The path of a write
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant L as leader
+    participant F as followers
+    participant SM as state machine
+
+    C->>L: Put(key, value, session)
+    L->>L: append entry, assign index
+    L->>L: write + fsync
+    L->>F: AppendEntries
+    F->>F: write + fsync
+    F-->>L: accepted
+    Note over L: quorum reached, and the entry<br/>is from the current term (5.4.2)
+    L->>SM: apply
+    SM-->>C: result
+```
 
 1. `KvServiceImpl.put` builds a `Command` and calls `KeelNode.submit`.
 2. On the raft thread, `RaftNode.propose` appends the entry and returns its index. The
@@ -126,7 +178,10 @@ the cost of latency and a queue; the lock is the trade, and the code says so.
    for the state machine to reach that index, then reads local state.
 
 A follower serving its own read is still linearizable, because the index came from a
-leader that confirmed itself. That is what keeps reads off the leader.
+leader that confirmed itself. It does not take load off the leader: the leader still runs
+one heartbeat round per read, wherever the read is served, and on a real cluster
+linearizable reads through followers topped out below reads served by the leader
+([measured](measurements/2026-12-cluster.md)). Nothing is appended to the log for a read.
 
 ## Snapshots
 
@@ -179,4 +234,44 @@ entries, so membership comes from the log and nowhere else.
   `docs/design/0004-scope.md`.
 - **No leader leases.** They would let a leader skip the ReadIndex quorum round for a
   bounded window, at the cost of a clock assumption the core does not currently make.
-- **No learners**, no leader transfer, no TLS, no multi-raft.
+- **No learners**, no leader transfer, no multi-raft.
+
+## What is implemented
+
+| | Paper | Notes |
+| --- | :---: | --- |
+| Leader election, randomized timeouts | 5.2 | |
+| Log replication, conflict-index backtracking | 5.3 | Converges in a round trip per term, not per index |
+| Election restriction | 5.4.1 | |
+| Commit rule for earlier-term entries | 5.4.2 | The figure 8 case, with a test that holds it still |
+| Log compaction and snapshots | 7 | Streamed; the response means installed, not received |
+| Single-node membership changes | 4.3 | One at a time, so majorities always overlap |
+| Pre-vote | 9.6 | Plus a test that shows the term running away without it |
+| Check-quorum | 6.2 | |
+| Linearizable reads via ReadIndex | 6.4 | On leaders and followers |
+| Exactly-once client sessions | 6.3 | Part of the state machine, so snapshots carry them |
+| Crash-recoverable write-ahead log | | Checksummed, append-only, torn tails survivable |
+
+The parts that are about being run rather than about consensus:
+
+| | Notes |
+| --- | --- |
+| Mutual TLS between nodes | the cluster CA is the membership boundary: a foreign certificate fails the handshake |
+| Token-authenticated clients | with a separate admin token, because ejecting a node is not the same privilege as writing a value |
+| Secure by default | a node refuses to bind a non-loopback address without TLS and a token, unless `--insecure` |
+| Prometheus metrics | plus `/healthz` and `/readyz`, which answer different questions |
+| Container image | built and exercised by CI, not just committed |
+| Config file | properties, with flags overriding |
+| Streamed snapshots | one chunk in memory on each side, so a state machine may exceed the heap |
+
+## Reading the code
+
+In this order:
+
+| File | Why |
+| --- | --- |
+| [`raft/RaftNode.java`](../keel-raft/src/main/java/io/keel/raft/RaftNode.java) | the state machine, with paper sections cited where an argument is relied on |
+| [`raft/Ready.java`](../keel-raft/src/main/java/io/keel/raft/Ready.java) | the contract that makes persist-before-send structural |
+| [`testkit/Invariants.java`](../keel-testkit/src/main/java/io/keel/testkit/Invariants.java) | the paper's safety properties as executable checks |
+| [`testkit/linz/Linearizability.java`](../keel-testkit/src/main/java/io/keel/testkit/linz/Linearizability.java) | Wing and Gong search, decomposed per key and memoized |
+| [`storage/SegmentedLog.java`](../keel-storage/src/main/java/io/keel/storage/SegmentedLog.java) | why the log is append-only even when overwriting |
